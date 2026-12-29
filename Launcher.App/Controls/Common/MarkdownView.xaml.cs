@@ -38,6 +38,10 @@ public partial class MarkdownView : UserControl
         typeof(MarkdownView),
         new PropertyMetadata(null, OnPresentationChanged));
 
+    public static readonly DependencyProperty CopyCodeCommandProperty = DependencyProperty.Register(
+        nameof(CopyCodeCommand), typeof(ICommand), typeof(MarkdownView),
+        new PropertyMetadata(null, OnPresentationChanged));
+
     public MarkdownView()
         : this(source => Markdig.Markdown.Parse(source, Pipeline))
     {
@@ -61,6 +65,12 @@ public partial class MarkdownView : UserControl
         set => SetValue(LinkCommandProperty, value);
     }
 
+    public ICommand? CopyCodeCommand
+    {
+        get => (ICommand?)GetValue(CopyCodeCommandProperty);
+        set => SetValue(CopyCodeCommandProperty, value);
+    }
+
     internal IReadOnlyList<UIElement> RenderedElements => ContentPanel.Children.Cast<UIElement>().ToArray();
 
     private static void OnPresentationChanged(DependencyObject dependencyObject, DependencyPropertyChangedEventArgs _)
@@ -78,7 +88,7 @@ public partial class MarkdownView : UserControl
         try
         {
             var document = parser(source);
-            var result = MarkdownWpfRenderer.Render(document, LinkCommand);
+            var result = MarkdownWpfRenderer.Render(document, LinkCommand, CopyCodeCommand);
             foreach (var element in result.Elements)
                 ContentPanel.Children.Add(element);
 
@@ -87,7 +97,7 @@ public partial class MarkdownView : UserControl
         }
         catch (Exception exception)
         {
-            Log.Warning(exception, "Failed to render launcher update release notes Markdown; using plain text fallback.");
+            Log.Warning("Markdown rendering failed, falling back to plain text. Type={Type}", exception.GetType().Name);
             ContentPanel.Children.Add(CreatePlainTextFallback(source));
             if (sourceTruncated)
                 ContentPanel.Children.Add(CreateTruncationNotice());

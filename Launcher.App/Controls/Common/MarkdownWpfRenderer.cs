@@ -9,6 +9,7 @@ using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
+using Launcher.App.Resources;
 using Markdig.Syntax;
 using Markdig.Syntax.Inlines;
 using MarkdownInline = Markdig.Syntax.Inlines.Inline;
@@ -21,11 +22,11 @@ internal static class MarkdownWpfRenderer
     internal const int MaximumRenderedNodes = 1000;
     internal const int MaximumRenderDepth = 16;
 
-    public static MarkdownRenderResult Render(MarkdownDocument document, ICommand? linkCommand)
+    public static MarkdownRenderResult Render(MarkdownDocument document, ICommand? linkCommand, ICommand? copyCodeCommand = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         var panel = new StackPanel();
-        var state = new RenderState();
+        var state = new RenderState(copyCodeCommand);
         RenderBlocks(document, panel, linkCommand, state, 0);
         var elements = panel.Children.Cast<UIElement>().ToArray();
         panel.Children.Clear();
@@ -78,7 +79,7 @@ internal static class MarkdownWpfRenderer
                     target.Children.Add(CreateThematicBreak());
                     break;
                 case CodeBlock code:
-                    target.Children.Add(CreateCodeBlock(code));
+                    target.Children.Add(CreateCodeBlock(code, state.CopyCodeCommand));
                     break;
                 case LeafBlock leaf when leaf.Lines.Count > 0:
                     var fallback = CreateBodyTextBlock();
@@ -200,7 +201,7 @@ internal static class MarkdownWpfRenderer
         return border;
     }
 
-    private static Border CreateCodeBlock(CodeBlock code)
+    private static Border CreateCodeBlock(CodeBlock code, ICommand? copyCodeCommand)
     {
         var text = CreateBodyTextBlock();
         text.Text = code.Lines.ToString().TrimEnd('\r', '\n');
@@ -217,6 +218,22 @@ internal static class MarkdownWpfRenderer
         };
         border.SetResourceReference(Border.BackgroundProperty, "Brush.Markdown.CodeBackground");
         border.SetResourceReference(Border.BorderBrushProperty, "Brush.Markdown.CodeBorder");
+        if (copyCodeCommand is not null)
+        {
+            var button = new Button
+            {
+                ToolTip = Strings.Ai_CopyCode,
+                Command = copyCodeCommand,
+                CommandParameter = text.Text,
+                VerticalAlignment = VerticalAlignment.Top,
+                Content = new SvgIcon { IconKey = "general/general_copy", Width = 16, Height = 16 }
+            };
+            button.SetResourceReference(FrameworkElement.StyleProperty, "InlineIconButtonStyle");
+            button.SetResourceReference(Control.ForegroundProperty, "Brush.Text.Secondary");
+            DockPanel.SetDock(button, Dock.Right);
+            border.Child = null;
+            border.Child = new DockPanel { Children = { button, text } };
+        }
         return border;
     }
 
@@ -313,9 +330,11 @@ internal static class MarkdownWpfRenderer
         return span;
     }
 
-    private sealed class RenderState
+    private sealed class RenderState(ICommand? copyCodeCommand)
     {
         private int renderedNodes;
+
+        public ICommand? CopyCodeCommand { get; } = copyCodeCommand;
 
         public bool IsTruncated { get; private set; }
 

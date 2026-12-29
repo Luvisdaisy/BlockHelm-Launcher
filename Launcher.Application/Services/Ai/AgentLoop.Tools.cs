@@ -1,0 +1,266 @@
+/*
+ * BlockHelm Launcher
+ * Copyright (C) 2026 Quan Zhou
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+
+using System.Diagnostics;
+using System.Text.Json;
+using Launcher.Domain.Models.Ai;
+using Microsoft.Extensions.Logging;
+
+namespace Launcher.Application.Services.Ai;
+
+public sealed partial class AgentLoop
+{
+    private async Task<ChatMessage> ExecuteAsync(ChatSession session, ToolExecution request,
+        AgentToolContext context, Action<AgentEvent> publish, CancellationToken ct)
+    {
+        var message = Next(session, ChatRole.Tool, []);
+        var execution = request;
+        var decision = ApprovalDecision.Blocked;
+        var summary = "{}";
+        var started = DateTimeOffset.UtcNow;
+        ToolResult result;
+        ChatPart? rollback = null;
+        var auditFailed = false;
+        var progressLock = new object();
+        var finished = false;
+        long lastUpdate = 0;
+
+        ChatMessage Snapshot(ChatPartState state, ChatError error = ChatError.None)
+        {
+            var parts = new List<ChatPart> { new(ChatPartKind.ToolExecution, state, "", error, execution) };
+            if (request.RequiresApproval && decision != ApprovalDecision.Blocked)
+                parts.Add(new(ChatPartKind.Approval, ChatPartState.Done, "", Approval: decision));
+            if (rollback is not null)
+                parts.Add(rollback);
+            return message with { Parts = parts };
+        }
+
+        AgentAuditEntry Entry(ToolStage stage, string? code = null, ToolEffect? effect = null) =>
+            new(session.Id, message.Id, request.CallId, request.Name, request.RequiresApproval ? "write" : "read",
+                summary, decision, started, stage == ToolStage.Running ? null : DateTimeOffset.UtcNow, stage, code, effect);
+
+        void Report(ToolProgress progress)
+        {
+            // The game and Fabric API downloads can report from different worker threads.
+            lock (progressLock)
+            {
+                if (finished || (progress.Stage == execution.Stage && Stopwatch.GetElapsedTime(lastUpdate).TotalMilliseconds < 100))
+                    return;
+                lastUpdate = Stopwatch.GetTimestamp();
+                execution = execution with { Stage = progress.Stage, Percent = progress.Percent };
+                publish(new(AgentEventKind.ToolExecutionUpdate, Snapshot(ChatPartState.Streaming), Tool: execution));
+            }
+        }
+
+        publish(new(AgentEventKind.ToolExecutionStart, Snapshot(ChatPartState.Pending), Tool: execution));
+        logger.LogInformation("AI tool started. Message={MessageId} Write={Write}", message.Id, request.RequiresApproval);
+        try
+        {
+            if (context.Closed)
+                throw new ToolException("turn_closed");
+            if (!registry.Tools.TryGetValue(request.Name, out var tool))
+                throw new ToolException("unknown_tool");
+
+            using var document = JsonDocument.Parse(request.Arguments);
+            var args = document.RootElement;
+            ValidateArguments(args, tool.Parameters);
+            summary = Summarize(args);
+            execution = execution with { Preview = tool.Preview(args, context) };
+            if (tool.RequiresApproval && execution.Preview is null)
+                throw new ToolException("missing_preview");
+
+            decision = ApprovalDecision.Automatic;
+            if (tool.RequiresApproval)
+            {
+                decision = ApprovalDecision.Session;
+                if (!grants.ContainsKey((session.Id, tool.Name)))
+                {
+                    decision = ApprovalDecision.Blocked;
+                    var gate = new TaskCompletionSource<ApprovalDecision>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    pending[message.Id] = gate;
+                    try
+                    {
+                        execution = execution with { Stage = ToolStage.Approval };
+                        publish(new(AgentEventKind.ApprovalRequested, Snapshot(ChatPartState.Pending), Tool: execution));
+                        decision = await gate.Task.WaitAsync(ct).ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        pending.TryRemove(message.Id, out _);
+                    }
+                }
+                if (decision == ApprovalDecision.Rejected)
+                    throw new ToolException("user_rejected_stop_or_ask");
+                ct.ThrowIfCancellationRequested();
+                // Fail closed if a write cannot be recorded before dispatch.
+                if (!await AuditAsync(Entry(ToolStage.Running)).ConfigureAwait(false))
+                    throw new ChatException(ChatError.Audit);
+                ct.ThrowIfCancellationRequested();
+                if (decision == ApprovalDecision.Session)
+                    grants[(session.Id, tool.Name)] = 0;
+            }
+
+            ct.ThrowIfCancellationRequested();
+            Report(new(ToolStage.Running));
+            result = await tool.ExecuteAsync(args, context, new InlineProgress<ToolProgress>(Report), ct)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            auditFailed = ex is ChatException { Error: ChatError.Audit };
+            if (ct.IsCancellationRequested && decision == ApprovalDecision.Blocked)
+                decision = ApprovalDecision.Cancelled;
+            result = ToolResult.Failure(ct.IsCancellationRequested ? "cancelled" : ex switch
+            {
+                ToolException failure => failure.Code,
+                JsonException => "invalid_arguments",
+                DuplicateGameInstanceNameException or InstanceInstallNameConflictException => "duplicate_instance",
+                ResourceDependencyInstallException => "dependency_failed",
+                ChatException { Error: ChatError.Audit } => "audit_unavailable",
+                _ => "tool_failed"
+            });
+            logger.LogWarning("AI tool failed. Message={MessageId} Code={Code} Type={Type}",
+                message.Id, result.ErrorCode, ex.GetType().Name);
+        }
+        finally
+        {
+            lock (progressLock)
+                finished = true;
+        }
+
+        var stage = result.ErrorCode switch
+        {
+            null => ToolStage.Completed,
+            "cancelled" => ToolStage.Cancelled,
+            "user_rejected_stop_or_ask" => ToolStage.Rejected,
+            _ => ToolStage.Failed
+        };
+        var inspect = context.InspectPartialEffect;
+        context.InspectPartialEffect = null;
+        if (inspect is not null && stage != ToolStage.Completed)
+        {
+            try { result = result with { Effect = await inspect().ConfigureAwait(false) }; }
+            catch (Exception ex)
+            {
+                logger.LogWarning("Could not inspect partial AI installation. Message={MessageId} Type={Type}",
+                    message.Id, ex.GetType().Name);
+            }
+        }
+        if (!await AuditAsync(Entry(stage, result.ErrorCode, result.Effect)).ConfigureAwait(false))
+            auditFailed = true;
+        if (auditFailed || stage is ToolStage.Rejected or ToolStage.Cancelled
+            || result.ErrorCode is not null && (context.Rollback is not null ||
+                request.RequiresApproval && decision is ApprovalDecision.Once or ApprovalDecision.Session))
+        {
+            context.Closed = true;
+            if (context.Rollback is not null)
+                rollback = await RollbackAsync(session.Id, message.Id, context).ConfigureAwait(false);
+        }
+
+        execution = execution with
+        {
+            Result = AgentPrompt.ToolContent(result.Content), ErrorCode = result.ErrorCode,
+            Stage = stage, Percent = null
+        };
+        var final = Snapshot(result.ErrorCode is null ? ChatPartState.Done : ChatPartState.Error,
+            auditFailed ? ChatError.Audit : ChatError.None);
+        logger.LogInformation("AI tool settled. Message={MessageId} Status={Status}", message.Id, stage);
+        publish(new(AgentEventKind.ToolExecutionEnd, final, Tool: execution));
+        return final;
+    }
+
+    private static void ValidateArguments(JsonElement args, JsonElement schema)
+    {
+        if (args.ValueKind != JsonValueKind.Object)
+            throw new ToolException("invalid_arguments");
+        var allowed = schema.GetProperty("properties");
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var item in args.EnumerateObject())
+        {
+            if (!seen.Add(item.Name) || !allowed.TryGetProperty(item.Name, out var field))
+                throw new ToolException("invalid_arguments");
+            if (field.GetProperty("type").GetString() == "array")
+            {
+                if (item.Value.ValueKind != JsonValueKind.Array || item.Value.GetArrayLength() > 32 ||
+                    item.Value.EnumerateArray().Any(element => !ValidString(element)))
+                    throw new ToolException("invalid_arguments");
+            }
+            else if (!ValidString(item.Value))
+                throw new ToolException("invalid_arguments");
+        }
+        if (schema.GetProperty("required").EnumerateArray().Any(field => !seen.Contains(field.GetString()!)))
+            throw new ToolException("missing_arguments");
+
+        static bool ValidString(JsonElement value) => value.ValueKind == JsonValueKind.String
+            && value.GetString() is { Length: > 0 and <= 128 } text && !string.IsNullOrWhiteSpace(text)
+            && !text.Any(char.IsControl);
+    }
+
+    private static string Summarize(JsonElement args)
+    {
+        var fields = new Dictionary<string, object>();
+        foreach (var item in args.EnumerateObject())
+        {
+            fields[item.Name] = item.Name switch
+            {
+                "instanceName" or "versionId" or "projectId" => item.Value.GetString()!,
+                "versionIds" => item.Value.GetArrayLength(),
+                "query" => item.Value.GetString()!.Length,
+                _ => "<redacted>"
+            };
+        }
+        return AgentPrompt.Limit(SensitiveLogText.Redact(JsonSerializer.Serialize(fields, AgentPrompt.Json)), 384);
+    }
+
+    private async Task<ChatPart> RollbackAsync(Guid session, Guid message, AgentToolContext context)
+    {
+        var started = DateTimeOffset.UtcNow;
+        var removed = false;
+        var rollback = context.Rollback!;
+        context.Rollback = null;
+        try
+        {
+            removed = await rollback().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError("AI rollback failed. Message={MessageId} Type={Type}", message, ex.GetType().Name);
+        }
+
+        var instance = context.Created!.Name;
+        context.RollbackStatus = removed ? "rolled_back" : "rollback_failed";
+        await AuditAsync(new(session, message, Guid.NewGuid().ToString("N"), "rollback", "write", "{}",
+            ApprovalDecision.Automatic, started, DateTimeOffset.UtcNow, removed ? ToolStage.Completed : ToolStage.Failed,
+            removed ? null : context.RollbackStatus, new(instance, [], removed))).ConfigureAwait(false);
+        return new(ChatPartKind.Rollback, removed ? ChatPartState.Done : ChatPartState.Error,
+            instance, removed ? ChatError.RolledBack : ChatError.RollbackFailed);
+    }
+
+    private async Task<bool> AuditAsync(AgentAuditEntry entry)
+    {
+        try
+        {
+            await audit.AppendAsync(entry).ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            logger.LogError("AI audit unavailable. Message={MessageId} Type={Type} Code={Code}",
+                entry.MessageId, ex.GetType().Name, ex.HResult);
+            return false;
+        }
+    }
+}
+
+internal sealed class ToolException(string code) : Exception(code)
+{
+    internal string Code { get; } = code;
+}
+
+internal sealed class InlineProgress<T>(Action<T> report) : IProgress<T>
+{
+    public void Report(T value) => report(value);
+}

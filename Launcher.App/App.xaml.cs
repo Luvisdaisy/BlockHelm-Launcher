@@ -25,6 +25,9 @@ using System.Windows.Controls;
 using Launcher.Application.Accounts;
 using Launcher.Application.DependencyInjection;
 using Launcher.Application.Services;
+using Launcher.Application.Services.Ai;
+using Launcher.App.ViewModels.Ai;
+using Launcher.Infrastructure.Ai;
 using Launcher.App.Diagnostics;
 using Launcher.App.Logging;
 using Launcher.App.Services;
@@ -138,6 +141,24 @@ public partial class App : System.Windows.Application
             services.AddSingleton<ILauncherLogLevelController>(logLevelController);
             services.AddLauncherApplication();
             services.AddLauncherInfrastructure();
+            services.AddSingleton<DpapiChatConfigurationStore>();
+            services.AddSingleton<IChatConfigurationStore>(provider => provider.GetRequiredService<DpapiChatConfigurationStore>());
+            services.AddSingleton<IChatSessionStore, JsonlChatSessionStore>();
+            services.AddSingleton<ILlmClient, OpenAiStreamingClient>();
+            services.AddSingleton<IAgentTool, LatestVersionsTool>();
+            services.AddSingleton<IAgentTool, ListInstancesTool>();
+            services.AddSingleton<IAgentTool, SearchModsTool>();
+            services.AddSingleton<IAgentTool, ModVersionsTool>();
+            services.AddSingleton<IAgentTool, InstanceModsTool>();
+            services.AddSingleton<IAgentTool, CreateInstanceTool>();
+            services.AddSingleton<IAgentTool, InstallModTool>();
+            services.AddSingleton<IAgentToolRegistry, AgentToolRegistry>();
+            services.AddSingleton<IAgentAuditLogger>(provider => new JsonlAgentAuditLogger(
+                provider.GetRequiredService<Launcher.Infrastructure.LauncherPathProvider>(),
+                typeof(App).Assembly.GetName().Version!.ToString()));
+            services.AddSingleton<IAgentLoop, AgentLoop>();
+            services.AddSingleton<AiConfigurationViewModel>();
+            services.AddSingleton<AiChatViewModel>();
             services.AddSingleton<IStatusService, StatusService>();
             services.AddSingleton<IFloatingMessageService, FloatingMessageService>();
             services.AddSingleton<IWindowService, WindowService>();

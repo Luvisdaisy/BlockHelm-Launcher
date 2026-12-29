@@ -756,6 +756,81 @@
   <data name="Resources_ModpackDownloadFileExistsMessageFormat" xml:space="preserve">
     <value>下載位置已存在同名檔案：{0}</value>
   </data>
+  <data name="Page_Ai" xml:space="preserve"><value>AI 助手</value></data>
+  <data name="Ai_NewChat" xml:space="preserve"><value>新建對話</value></data>
+  <data name="Ai_You" xml:space="preserve"><value>你</value></data>
+  <data name="Ai_Welcome" xml:space="preserve"><value>想聊些什麼？</value></data>
+  <data name="Ai_SuggestMods" xml:space="preserve"><value>建立最新 Fabric 實例，加入效能與便利模組</value></data>
+  <data name="Ai_SuggestMemory" xml:space="preserve"><value>玩模組包時，怎麼分配記憶體？</value></data>
+  <data name="Ai_SuggestWorld" xml:space="preserve"><value>升級遊戲前，如何備份存檔？</value></data>
+  <data name="Ai_Scope" xml:space="preserve"><value>會先顯示方案，再請求建立和安裝權限。取消或失敗時會嘗試回復本次建立的實例。</value></data>
+  <data name="Ai_Thinking" xml:space="preserve"><value>正在思考…</value></data>
+  <data name="Ai_ReasoningOnly" xml:space="preserve"><value>模型未提供最終回答，請重試或更換模型。</value></data>
+  <data name="Ai_StepLimit" xml:space="preserve"><value>已達本輪步驟上限，請縮小工作範圍。</value></data>
+  <data name="Ai_AuditError" xml:space="preserve"><value>稽核記錄寫入失敗，操作已中止。請檢查磁碟和寫入權限。</value></data>
+  <data name="Ai_Unverified" xml:space="preserve"><value>未完成安裝驗證，本次操作未成功。</value></data>
+  <data name="Ai_RolledBack" xml:space="preserve"><value>已回復本次建立的實例「{0}」。</value></data>
+  <data name="Ai_RollbackFailed" xml:space="preserve"><value>無法安全回復「{0}」，請檢查實例清單。</value></data>
+  <data name="Ai_ReadVersions" xml:space="preserve"><value>查詢最新穩定版本</value></data>
+  <data name="Ai_ReadInstances" xml:space="preserve"><value>檢查現有實例</value></data>
+  <data name="Ai_SearchMods" xml:space="preserve"><value>搜尋模組</value></data>
+  <data name="Ai_ReadModVersions" xml:space="preserve"><value>尋找相容版本</value></data>
+  <data name="Ai_ReadMods" xml:space="preserve"><value>核對已安裝模組</value></data>
+  <data name="Ai_CreateInstance" xml:space="preserve"><value>建立 Fabric 實例</value></data>
+  <data name="Ai_InstallMod" xml:space="preserve"><value>安裝模組及必要相依項目</value></data>
+  <data name="Ai_UnknownTool" xml:space="preserve"><value>未知工具</value></data>
+  <data name="Ai_Approval" xml:space="preserve"><value>等候核准</value></data>
+  <data name="Ai_AllowOnce" xml:space="preserve"><value>允許一次</value></data>
+  <data name="Ai_AllowSession" xml:space="preserve"><value>本對話一律允許此工具</value></data>
+  <data name="Ai_Deny" xml:space="preserve"><value>拒絕</value></data>
+  <data name="Ai_AllowedOnce" xml:space="preserve"><value>已允許一次</value></data>
+  <data name="Ai_AllowedSession" xml:space="preserve"><value>已在本對話允許此工具</value></data>
+  <data name="Ai_Rejected" xml:space="preserve"><value>已拒絕，未執行此操作</value></data>
+  <data name="Ai_Cancelled" xml:space="preserve"><value>已取消</value></data>
+  <data name="Ai_Running" xml:space="preserve"><value>執行中</value></data>
+  <data name="Ai_Dependencies" xml:space="preserve"><value>正在檢查並補齊相依項目</value></data>
+  <data name="Ai_Installing" xml:space="preserve"><value>正在安裝</value></data>
+  <data name="Ai_Verifying" xml:space="preserve"><value>正在驗證</value></data>
+  <data name="Ai_Completed" xml:space="preserve"><value>已完成</value></data>
+  <data name="Ai_Failed" xml:space="preserve"><value>執行失敗</value></data>
+  <data name="Ai_Details" xml:space="preserve"><value>詳細資料</value></data>
+  <data name="Ai_CreatePreview" xml:space="preserve"><value>{0} · Minecraft {1} · Fabric {2} · Fabric API {3}</value></data>
+  <data name="Ai_ModPreview" xml:space="preserve"><value>{0} · {1} {2} · {3}</value></data>
+  <data name="Ai_ByteSize" xml:space="preserve"><value>{0:N0} 位元組</value></data>
+  <data name="Ai_UnknownSize" xml:space="preserve"><value>大小未知</value></data>
+  <data name="Ai_ApprovalHint" xml:space="preserve"><value>停止或失敗會回復本輪建立的實例。對話授權僅在本次啟動期間有效。</value></data>
+  <data name="Ai_Prompt" xml:space="preserve"><value>輸入訊息…</value></data>
+  <data name="Ai_Shortcuts" xml:space="preserve"><value>Enter 傳送 · Shift+Enter 換行</value></data>
+  <data name="Ai_Send" xml:space="preserve"><value>傳送</value></data>
+  <data name="Ai_Stop" xml:space="preserve"><value>停止產生</value></data>
+  <data name="Ai_Waiting" xml:space="preserve"><value>正在等候回覆…</value></data>
+  <data name="Ai_Stopped" xml:space="preserve"><value>已停止產生</value></data>
+  <data name="Ai_Copy" xml:space="preserve"><value>複製訊息</value></data>
+  <data name="Ai_CopyCode" xml:space="preserve"><value>複製程式碼</value></data>
+  <data name="Ai_Copied" xml:space="preserve"><value>已複製到剪貼簿</value></data>
+  <data name="Ai_CopyFailed" xml:space="preserve"><value>無法複製，請重試。</value></data>
+  <data name="Ai_Configure" xml:space="preserve"><value>設定模型</value></data>
+  <data name="Ai_Settings" xml:space="preserve"><value>模型設定</value></data>
+  <data name="Ai_ProviderLocal" xml:space="preserve"><value>Ollama</value></data>
+  <data name="Ai_ProviderOpenAi" xml:space="preserve"><value>OpenAI 相容</value></data>
+  <data name="Ai_BaseUrl" xml:space="preserve"><value>服務位址 (Base URL)</value></data>
+  <data name="Ai_Key" xml:space="preserve"><value>API Key（選填）</value></data>
+  <data name="Ai_KeyHint" xml:space="preserve"><value>留空以保留已儲存的金鑰。</value></data>
+  <data name="Ai_RemoveKey" xml:space="preserve"><value>清除已儲存的金鑰</value></data>
+  <data name="Ai_Model" xml:space="preserve"><value>模型 ID</value></data>
+  <data name="Ai_ManualModel" xml:space="preserve"><value>輸入模型名稱或取得清單</value></data>
+  <data name="Ai_ListModels" xml:space="preserve"><value>取得模型</value></data>
+  <data name="Ai_Save" xml:space="preserve"><value>儲存</value></data>
+  <data name="Ai_Privacy" xml:space="preserve"><value>Windows 加密儲存金鑰。對話和工具稽核紀錄以純文字儲存在本機。所選服務會收到對話及工具結果，可能包含實例名稱和模組檔名。</value></data>
+  <data name="Ai_InvalidConfiguration" xml:space="preserve"><value>請檢查模型名稱和金鑰。服務位址須使用 HTTPS，本機可用 HTTP。</value></data>
+  <data name="Ai_AuthenticationError" xml:space="preserve"><value>驗證失敗，請檢查 API Key 和模型存取權限。</value></data>
+  <data name="Ai_ModelError" xml:space="preserve"><value>請檢查服務位址和模型 ID，也可以手動輸入模型名稱。</value></data>
+  <data name="Ai_RateLimited" xml:space="preserve"><value>請求過於頻繁或額度不足，請稍後再試。</value></data>
+  <data name="Ai_NetworkError" xml:space="preserve"><value>無法完成請求，請檢查網路和模型服務是否正常。</value></data>
+  <data name="Ai_InvalidResponse" xml:space="preserve"><value>回覆為空或傳輸中斷，請重試或檢查服務相容性。</value></data>
+  <data name="Ai_StorageError" xml:space="preserve"><value>對話未完整儲存。請複製重要內容，檢查磁碟空間和寫入權限。</value></data>
+  <data name="Ai_HistoryError" xml:space="preserve"><value>無法讀取對話，請檢查檔案和讀取權限。</value></data>
+  <data name="Ai_ConfigSaveError" xml:space="preserve"><value>設定儲存失敗，請檢查寫入權限後重試。</value></data>
   <data name="Page_Settings" xml:space="preserve">
     <value>全域設定</value>
   </data>

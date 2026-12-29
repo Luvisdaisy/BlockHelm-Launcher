@@ -756,6 +756,81 @@
   <data name="Resources_ModpackDownloadFileExistsMessageFormat" xml:space="preserve">
     <value>ダウンロード先に同名のファイルが既にあります：{0}</value>
   </data>
+  <data name="Page_Ai" xml:space="preserve"><value>AI アシスタント</value></data>
+  <data name="Ai_NewChat" xml:space="preserve"><value>新しいチャット</value></data>
+  <data name="Ai_You" xml:space="preserve"><value>あなた</value></data>
+  <data name="Ai_Welcome" xml:space="preserve"><value>何について話しますか？</value></data>
+  <data name="Ai_SuggestMods" xml:space="preserve"><value>最新の Fabric に軽量化・便利系 Mod を入れて</value></data>
+  <data name="Ai_SuggestMemory" xml:space="preserve"><value>モッドパックのメモリ割り当てはどれくらい？</value></data>
+  <data name="Ai_SuggestWorld" xml:space="preserve"><value>更新前にワールドをバックアップするには？</value></data>
+  <data name="Ai_Scope" xml:space="preserve"><value>プランの表示後、作成と導入の許可を求めます。中止・失敗時は今回作成したインスタンスのみ削除を試みます。</value></data>
+  <data name="Ai_Thinking" xml:space="preserve"><value>考えています…</value></data>
+  <data name="Ai_ReasoningOnly" xml:space="preserve"><value>最終回答がありません。再試行するかモデルを変更してください。</value></data>
+  <data name="Ai_StepLimit" xml:space="preserve"><value>手順の上限に達しました。作業を分けてください。</value></data>
+  <data name="Ai_AuditError" xml:space="preserve"><value>監査ログに書き込めず中止しました。空き容量と権限をご確認ください。</value></data>
+  <data name="Ai_Unverified" xml:space="preserve"><value>インストールを検証できなかったため、処理は完了していません。</value></data>
+  <data name="Ai_RolledBack" xml:space="preserve"><value>新規インスタンス「{0}」をロールバックしました。</value></data>
+  <data name="Ai_RollbackFailed" xml:space="preserve"><value>「{0}」を安全に削除できませんでした。インスタンス一覧をご確認ください。</value></data>
+  <data name="Ai_ReadVersions" xml:space="preserve"><value>最新の安定版を確認</value></data>
+  <data name="Ai_ReadInstances" xml:space="preserve"><value>既存のインスタンスを確認</value></data>
+  <data name="Ai_SearchMods" xml:space="preserve"><value>Mod を検索</value></data>
+  <data name="Ai_ReadModVersions" xml:space="preserve"><value>対応バージョンを確認</value></data>
+  <data name="Ai_ReadMods" xml:space="preserve"><value>導入済み Mod を確認</value></data>
+  <data name="Ai_CreateInstance" xml:space="preserve"><value>Fabric インスタンスを作成</value></data>
+  <data name="Ai_InstallMod" xml:space="preserve"><value>Mod と必須依存関係を導入</value></data>
+  <data name="Ai_UnknownTool" xml:space="preserve"><value>不明なツール</value></data>
+  <data name="Ai_Approval" xml:space="preserve"><value>承認待ち</value></data>
+  <data name="Ai_AllowOnce" xml:space="preserve"><value>今回のみ許可</value></data>
+  <data name="Ai_AllowSession" xml:space="preserve"><value>この会話で常に許可</value></data>
+  <data name="Ai_Deny" xml:space="preserve"><value>拒否</value></data>
+  <data name="Ai_AllowedOnce" xml:space="preserve"><value>今回のみ許可済み</value></data>
+  <data name="Ai_AllowedSession" xml:space="preserve"><value>この会話で許可済み</value></data>
+  <data name="Ai_Rejected" xml:space="preserve"><value>拒否されました。実行していません。</value></data>
+  <data name="Ai_Cancelled" xml:space="preserve"><value>キャンセル済み</value></data>
+  <data name="Ai_Running" xml:space="preserve"><value>実行中</value></data>
+  <data name="Ai_Dependencies" xml:space="preserve"><value>依存関係を確認・導入中</value></data>
+  <data name="Ai_Installing" xml:space="preserve"><value>インストール中</value></data>
+  <data name="Ai_Verifying" xml:space="preserve"><value>検証中</value></data>
+  <data name="Ai_Completed" xml:space="preserve"><value>完了</value></data>
+  <data name="Ai_Failed" xml:space="preserve"><value>失敗</value></data>
+  <data name="Ai_Details" xml:space="preserve"><value>詳細</value></data>
+  <data name="Ai_CreatePreview" xml:space="preserve"><value>{0} · Minecraft {1} · Fabric {2} · Fabric API {3}</value></data>
+  <data name="Ai_ModPreview" xml:space="preserve"><value>{0} · {1} {2} · {3}</value></data>
+  <data name="Ai_ByteSize" xml:space="preserve"><value>{0:N0} バイト</value></data>
+  <data name="Ai_UnknownSize" xml:space="preserve"><value>サイズ不明</value></data>
+  <data name="Ai_ApprovalHint" xml:space="preserve"><value>中止・失敗時は新規インスタンスをロールバックします。会話の許可は再起動まで有効です。</value></data>
+  <data name="Ai_Prompt" xml:space="preserve"><value>メッセージを入力…</value></data>
+  <data name="Ai_Shortcuts" xml:space="preserve"><value>Enter で送信 · Shift+Enter で改行</value></data>
+  <data name="Ai_Send" xml:space="preserve"><value>送信</value></data>
+  <data name="Ai_Stop" xml:space="preserve"><value>停止</value></data>
+  <data name="Ai_Waiting" xml:space="preserve"><value>返信を待っています…</value></data>
+  <data name="Ai_Stopped" xml:space="preserve"><value>生成を停止しました</value></data>
+  <data name="Ai_Copy" xml:space="preserve"><value>メッセージをコピー</value></data>
+  <data name="Ai_CopyCode" xml:space="preserve"><value>コードをコピー</value></data>
+  <data name="Ai_Copied" xml:space="preserve"><value>クリップボードにコピーしました</value></data>
+  <data name="Ai_CopyFailed" xml:space="preserve"><value>コピーできませんでした。もう一度お試しください。</value></data>
+  <data name="Ai_Configure" xml:space="preserve"><value>モデル設定</value></data>
+  <data name="Ai_Settings" xml:space="preserve"><value>モデル設定</value></data>
+  <data name="Ai_ProviderLocal" xml:space="preserve"><value>Ollama</value></data>
+  <data name="Ai_ProviderOpenAi" xml:space="preserve"><value>OpenAI 互換</value></data>
+  <data name="Ai_BaseUrl" xml:space="preserve"><value>ベース URL</value></data>
+  <data name="Ai_Key" xml:space="preserve"><value>API キー（任意）</value></data>
+  <data name="Ai_KeyHint" xml:space="preserve"><value>空欄にすると保存済みのキーを保持します。</value></data>
+  <data name="Ai_RemoveKey" xml:space="preserve"><value>保存済みのキーを削除</value></data>
+  <data name="Ai_Model" xml:space="preserve"><value>モデル ID</value></data>
+  <data name="Ai_ManualModel" xml:space="preserve"><value>モデル ID を入力するか一覧を取得</value></data>
+  <data name="Ai_ListModels" xml:space="preserve"><value>一覧を取得</value></data>
+  <data name="Ai_Save" xml:space="preserve"><value>保存</value></data>
+  <data name="Ai_Privacy" xml:space="preserve"><value>キーは Windows で暗号化されます。会話と監査ログはローカルに平文で保存されます。選択したサービスに送信される会話とツールの結果には、インスタンス名や Mod ファイル名が含まれる場合があります。</value></data>
+  <data name="Ai_InvalidConfiguration" xml:space="preserve"><value>モデルとキーをご確認ください。ローカル以外は HTTPS が必要です。</value></data>
+  <data name="Ai_AuthenticationError" xml:space="preserve"><value>API キーとモデルへのアクセス権を確認してください。</value></data>
+  <data name="Ai_ModelError" xml:space="preserve"><value>ベース URL とモデル ID を確認してください。モデルは手動入力もできます。</value></data>
+  <data name="Ai_RateLimited" xml:space="preserve"><value>利用上限に達しました。しばらくしてから再試行してください。</value></data>
+  <data name="Ai_NetworkError" xml:space="preserve"><value>接続とモデルサービスの状態を確認してください。</value></data>
+  <data name="Ai_InvalidResponse" xml:space="preserve"><value>応答が空か途中で切れました。再試行するか、サービスの互換性を確認してください。</value></data>
+  <data name="Ai_StorageError" xml:space="preserve"><value>会話を完全に保存できませんでした。重要な内容をコピーし、空き容量と権限を確認してください。</value></data>
+  <data name="Ai_HistoryError" xml:space="preserve"><value>履歴を読み込めません。ファイルとアクセス権を確認してください。</value></data>
+  <data name="Ai_ConfigSaveError" xml:space="preserve"><value>設定を保存できません。書き込み権限を確認して再試行してください。</value></data>
   <data name="Page_Settings" xml:space="preserve">
     <value>グローバル設定</value>
   </data>

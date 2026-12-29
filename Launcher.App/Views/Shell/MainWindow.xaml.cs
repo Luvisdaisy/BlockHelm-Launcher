@@ -278,6 +278,9 @@ public partial class MainWindow : Window
         if (string.Equals(page, "Resources", StringComparison.OrdinalIgnoreCase))
             return ResourcesPageView.RootElement;
 
+        if (NavigationCatalog.IsPage(page, NavigationCatalog.AiPage))
+            return AiPageView.RootElement;
+
         if (string.Equals(page, "Settings", StringComparison.OrdinalIgnoreCase))
             return SettingsPageView.RootElement;
 
@@ -290,6 +293,7 @@ public partial class MainWindow : Window
         DownloadPageView,
         GameSettingsPageView,
         ResourcesPageView,
+        AiPageView,
         AccountPageView,
         MultiplayerPageView,
         InstallPageView

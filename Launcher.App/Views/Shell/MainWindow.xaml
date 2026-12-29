@@ -33,6 +33,7 @@
         xmlns:gameSettingsDialogViews="clr-namespace:Launcher.App.Views.GameSettings.Dialogs"
         xmlns:multiplayerViews="clr-namespace:Launcher.App.Views.Multiplayer"
         xmlns:resourcesViews="clr-namespace:Launcher.App.Views.Resources"
+        xmlns:aiViews="clr-namespace:Launcher.App.Views.Ai"
         xmlns:generalViews="clr-namespace:Launcher.App.Views.General"
         xmlns:settingsViews="clr-namespace:Launcher.App.Views.Settings"
         xmlns:res="clr-namespace:Launcher.App.Resources"
@@ -170,6 +171,9 @@
                     <resourcesViews:ResourcesPageView x:Name="ResourcesPageView"
                                                       DataContext="{Binding ResourcesPage}"
                                                       Visibility="{Binding DataContext.CurrentPage, ElementName=RootWindow, Converter={StaticResource PageVisibilityConverter}, ConverterParameter=Resources}" />
+                    <aiViews:AiPageView x:Name="AiPageView"
+                                        DataContext="{Binding AiPage}"
+                                        Visibility="{Binding DataContext.CurrentPage, ElementName=RootWindow, Converter={StaticResource PageVisibilityConverter}, ConverterParameter=Ai}" />
                     <settingsViews:SettingsPageView x:Name="SettingsPageView"
                                                     DataContext="{Binding SettingsPage}"
                                                     Visibility="{Binding DataContext.CurrentPage, ElementName=RootWindow, Converter={StaticResource PageVisibilityConverter}, ConverterParameter=Settings}" />

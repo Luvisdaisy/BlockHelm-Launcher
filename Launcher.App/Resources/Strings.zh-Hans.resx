@@ -260,6 +260,81 @@
   <data name="Resources_ModpackVersionsLoadMoreError" xml:space="preserve"><value>加载更多整合包版本失败，请稍后重试。</value></data>
   <data name="Resources_ModpackVersionsAllTitle" xml:space="preserve"><value>全部版本</value></data>
   <data name="Resources_ModpackDownloadFileExistsMessageFormat" xml:space="preserve"><value>下载位置已存在同名文件：{0}</value></data>
+  <data name="Page_Ai" xml:space="preserve"><value>AI 助手</value></data>
+  <data name="Ai_NewChat" xml:space="preserve"><value>新建会话</value></data>
+  <data name="Ai_You" xml:space="preserve"><value>你</value></data>
+  <data name="Ai_Welcome" xml:space="preserve"><value>想聊点什么？</value></data>
+  <data name="Ai_SuggestMods" xml:space="preserve"><value>创建最新 Fabric 实例，加入性能优化和便利模组</value></data>
+  <data name="Ai_SuggestMemory" xml:space="preserve"><value>玩整合包时，怎么分配内存？</value></data>
+  <data name="Ai_SuggestWorld" xml:space="preserve"><value>升级游戏前，如何备份存档？</value></data>
+  <data name="Ai_Scope" xml:space="preserve"><value>会先展示方案，再申请创建和安装权限。取消或失败时会尝试回滚本次新建的实例。</value></data>
+  <data name="Ai_Thinking" xml:space="preserve"><value>正在思考…</value></data>
+  <data name="Ai_ReasoningOnly" xml:space="preserve"><value>模型未给出最终回答，请重试或更换模型。</value></data>
+  <data name="Ai_StepLimit" xml:space="preserve"><value>已达到本轮步骤上限，请缩小任务范围。</value></data>
+  <data name="Ai_AuditError" xml:space="preserve"><value>审计记录写入失败，操作已中止。请检查磁盘和写入权限。</value></data>
+  <data name="Ai_Unverified" xml:space="preserve"><value>未完成安装校验，本次操作未成功。</value></data>
+  <data name="Ai_RolledBack" xml:space="preserve"><value>已回滚本次新建的实例「{0}」。</value></data>
+  <data name="Ai_RollbackFailed" xml:space="preserve"><value>无法安全回滚「{0}」，请检查实例列表。</value></data>
+  <data name="Ai_ReadVersions" xml:space="preserve"><value>查询最新稳定版本</value></data>
+  <data name="Ai_ReadInstances" xml:space="preserve"><value>检查已有实例</value></data>
+  <data name="Ai_SearchMods" xml:space="preserve"><value>搜索模组</value></data>
+  <data name="Ai_ReadModVersions" xml:space="preserve"><value>查找兼容版本</value></data>
+  <data name="Ai_ReadMods" xml:space="preserve"><value>核对已安装模组</value></data>
+  <data name="Ai_CreateInstance" xml:space="preserve"><value>创建 Fabric 实例</value></data>
+  <data name="Ai_InstallMod" xml:space="preserve"><value>安装模组及必需依赖</value></data>
+  <data name="Ai_UnknownTool" xml:space="preserve"><value>未知工具</value></data>
+  <data name="Ai_Approval" xml:space="preserve"><value>等待审批</value></data>
+  <data name="Ai_AllowOnce" xml:space="preserve"><value>允许一次</value></data>
+  <data name="Ai_AllowSession" xml:space="preserve"><value>本会话始终允许该工具</value></data>
+  <data name="Ai_Deny" xml:space="preserve"><value>拒绝</value></data>
+  <data name="Ai_AllowedOnce" xml:space="preserve"><value>已单次允许</value></data>
+  <data name="Ai_AllowedSession" xml:space="preserve"><value>已在本会话允许该工具</value></data>
+  <data name="Ai_Rejected" xml:space="preserve"><value>已拒绝，未执行此操作</value></data>
+  <data name="Ai_Cancelled" xml:space="preserve"><value>已取消</value></data>
+  <data name="Ai_Running" xml:space="preserve"><value>执行中</value></data>
+  <data name="Ai_Dependencies" xml:space="preserve"><value>正在检查并补齐依赖</value></data>
+  <data name="Ai_Installing" xml:space="preserve"><value>正在安装</value></data>
+  <data name="Ai_Verifying" xml:space="preserve"><value>正在校验</value></data>
+  <data name="Ai_Completed" xml:space="preserve"><value>已完成</value></data>
+  <data name="Ai_Failed" xml:space="preserve"><value>执行失败</value></data>
+  <data name="Ai_Details" xml:space="preserve"><value>详情</value></data>
+  <data name="Ai_CreatePreview" xml:space="preserve"><value>{0} · Minecraft {1} · Fabric {2} · Fabric API {3}</value></data>
+  <data name="Ai_ModPreview" xml:space="preserve"><value>{0} · {1} {2} · {3}</value></data>
+  <data name="Ai_ByteSize" xml:space="preserve"><value>{0:N0} 字节</value></data>
+  <data name="Ai_UnknownSize" xml:space="preserve"><value>大小未知</value></data>
+  <data name="Ai_ApprovalHint" xml:space="preserve"><value>停止或失败会回滚本轮新建的实例。会话授权仅在本次启动期间有效。</value></data>
+  <data name="Ai_Prompt" xml:space="preserve"><value>输入消息…</value></data>
+  <data name="Ai_Shortcuts" xml:space="preserve"><value>Enter 发送 · Shift+Enter 换行</value></data>
+  <data name="Ai_Send" xml:space="preserve"><value>发送</value></data>
+  <data name="Ai_Stop" xml:space="preserve"><value>停止生成</value></data>
+  <data name="Ai_Waiting" xml:space="preserve"><value>正在等待回复…</value></data>
+  <data name="Ai_Stopped" xml:space="preserve"><value>已停止生成</value></data>
+  <data name="Ai_Copy" xml:space="preserve"><value>复制消息</value></data>
+  <data name="Ai_CopyCode" xml:space="preserve"><value>复制代码</value></data>
+  <data name="Ai_Copied" xml:space="preserve"><value>已复制到剪贴板</value></data>
+  <data name="Ai_CopyFailed" xml:space="preserve"><value>无法复制，请重试。</value></data>
+  <data name="Ai_Configure" xml:space="preserve"><value>配置模型</value></data>
+  <data name="Ai_Settings" xml:space="preserve"><value>模型设置</value></data>
+  <data name="Ai_ProviderLocal" xml:space="preserve"><value>Ollama</value></data>
+  <data name="Ai_ProviderOpenAi" xml:space="preserve"><value>OpenAI 兼容</value></data>
+  <data name="Ai_BaseUrl" xml:space="preserve"><value>服务地址 (Base URL)</value></data>
+  <data name="Ai_Key" xml:space="preserve"><value>API Key（可选）</value></data>
+  <data name="Ai_KeyHint" xml:space="preserve"><value>留空保留已保存的密钥。</value></data>
+  <data name="Ai_RemoveKey" xml:space="preserve"><value>清除已保存的密钥</value></data>
+  <data name="Ai_Model" xml:space="preserve"><value>模型 ID</value></data>
+  <data name="Ai_ManualModel" xml:space="preserve"><value>输入模型名或获取列表</value></data>
+  <data name="Ai_ListModels" xml:space="preserve"><value>获取模型</value></data>
+  <data name="Ai_Save" xml:space="preserve"><value>保存</value></data>
+  <data name="Ai_Privacy" xml:space="preserve"><value>Windows 加密保存密钥。会话和工具审计以明文保存在本机。所选服务会收到对话及工具结果，可能包含实例名和模组文件名。</value></data>
+  <data name="Ai_InvalidConfiguration" xml:space="preserve"><value>请检查模型名和密钥。服务地址须使用 HTTPS，本机可用 HTTP。</value></data>
+  <data name="Ai_AuthenticationError" xml:space="preserve"><value>认证失败，请检查 API Key 和模型访问权限。</value></data>
+  <data name="Ai_ModelError" xml:space="preserve"><value>请检查服务地址和模型 ID，也可以手动填写模型名。</value></data>
+  <data name="Ai_RateLimited" xml:space="preserve"><value>请求过于频繁或额度不足，请稍后再试。</value></data>
+  <data name="Ai_NetworkError" xml:space="preserve"><value>无法完成请求，请检查网络和模型服务是否正常。</value></data>
+  <data name="Ai_InvalidResponse" xml:space="preserve"><value>回复为空或传输中断，请重试或检查服务兼容性。</value></data>
+  <data name="Ai_StorageError" xml:space="preserve"><value>会话未完整保存。请复制重要内容，检查磁盘空间和写入权限。</value></data>
+  <data name="Ai_HistoryError" xml:space="preserve"><value>无法读取会话，请检查文件和读取权限。</value></data>
+  <data name="Ai_ConfigSaveError" xml:space="preserve"><value>配置保存失败，请检查写入权限后重试。</value></data>
   <data name="Page_Settings" xml:space="preserve"><value>全局设置</value></data>
   <data name="Settings_SectionGeneral" xml:space="preserve"><value>通用</value></data>
   <data name="Settings_SectionDownload" xml:space="preserve"><value>下载</value></data>

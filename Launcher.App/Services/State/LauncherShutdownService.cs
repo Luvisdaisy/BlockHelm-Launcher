@@ -17,6 +17,7 @@
  * SPDX-License-Identifier: GPL-3.0-only
  */
 
+using Launcher.App.ViewModels.Ai;
 using Launcher.App.ViewModels.Download;
 using Launcher.App.ViewModels.Settings;
 using Launcher.Application.Services;
@@ -29,6 +30,7 @@ public sealed class LauncherShutdownService
 {
     private readonly object shutdownLock = new();
     private readonly DownloadTasksPageViewModel downloadTasksPage;
+    private readonly AiChatViewModel aiPage;
     private readonly SettingsPageViewModel? settingsPage;
     private readonly IInstanceInstallCleanupService installCleanupService;
     private readonly IModpackWorkspaceCleanupService workspaceCleanupService;
@@ -39,6 +41,7 @@ public sealed class LauncherShutdownService
 
     public LauncherShutdownService(
         DownloadTasksPageViewModel downloadTasksPage,
+        AiChatViewModel aiPage,
         IInstanceInstallCleanupService installCleanupService,
         IModpackWorkspaceCleanupService workspaceCleanupService,
         IModpackSandboxCleanupService sandboxCleanupService,
@@ -47,6 +50,7 @@ public sealed class LauncherShutdownService
         IMultiplayerLobbyService? multiplayerLobbyService = null)
     {
         this.downloadTasksPage = downloadTasksPage;
+        this.aiPage = aiPage;
         this.settingsPage = settingsPage;
         this.installCleanupService = installCleanupService;
         this.workspaceCleanupService = workspaceCleanupService;
@@ -67,6 +71,15 @@ public sealed class LauncherShutdownService
         timeoutCancellation.CancelAfter(timeout);
 
         downloadTasksPage.CancelAllRunningTasks();
+        try
+        {
+            await aiPage.StopForExitAsync(timeoutCancellation.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning("AI shutdown failed. Type={Type}", ex.GetType().Name);
+        }
+
         try
         {
             if (multiplayerLobbyService is not null)

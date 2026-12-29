@@ -36,6 +36,7 @@ public sealed class PageTitleConverter : IValueConverter
             "GameSettings" => Strings.Page_GameSettings,
             "Multiplayer" => Strings.Page_Multiplayer,
             "Resources" => Strings.Page_Resources,
+            "Ai" => Strings.Page_Ai,
             "Settings" => Strings.Page_Settings,
             _ => value?.ToString() ?? string.Empty
         };

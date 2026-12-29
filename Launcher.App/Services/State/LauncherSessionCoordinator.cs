@@ -21,6 +21,7 @@ using System.ComponentModel;
 using System.IO;
 using Launcher.App.Models;
 using Launcher.App.Resources;
+using Launcher.App.ViewModels.Ai;
 using Launcher.App.ViewModels.Download;
 using Launcher.App.ViewModels.GameSettings;
 using Launcher.App.ViewModels.Home;
@@ -46,6 +47,7 @@ public sealed class LauncherSessionCoordinator : IDisposable
     private readonly DownloadPageViewModel downloadPage;
     private readonly GameSettingsPageViewModel gameSettingsPage;
     private readonly ResourcesPageViewModel resourcesPage;
+    private readonly AiChatViewModel aiPage;
     private readonly SettingsPageViewModel settingsPage;
     private readonly GameManagementViewModel gameManagement;
     private readonly LauncherStateSyncService stateSyncService;
@@ -68,6 +70,7 @@ public sealed class LauncherSessionCoordinator : IDisposable
         DownloadPageViewModel downloadPage,
         GameSettingsPageViewModel gameSettingsPage,
         ResourcesPageViewModel resourcesPage,
+        AiChatViewModel aiPage,
         SettingsPageViewModel settingsPage,
         GameManagementViewModel gameManagement,
         LauncherStateSyncService stateSyncService,
@@ -81,6 +84,7 @@ public sealed class LauncherSessionCoordinator : IDisposable
         this.downloadPage = downloadPage;
         this.gameSettingsPage = gameSettingsPage;
         this.resourcesPage = resourcesPage;
+        this.aiPage = aiPage;
         this.settingsPage = settingsPage;
         this.gameManagement = gameManagement;
         this.stateSyncService = stateSyncService;
@@ -101,6 +105,7 @@ public sealed class LauncherSessionCoordinator : IDisposable
         // Attach/Dispose 必须严格成对；重复订阅会让一次安装或设置变更被处理多次。
         this.homePage = homePage;
         downloadPage.InstanceInstalled += DownloadPage_InstanceInstalled;
+        aiPage.InstanceCatalogChanged += stateSyncService.RequestSync;
         resourcesPage.ModpackImported += DownloadPage_InstanceInstalled;
         resourcesPage.ModpackNameConfirmationRequested += ResourcesPage_ModpackNameConfirmationRequested;
         resourcesPage.ModpackManualDownloadsRequested += ResourcesPage_ModpackManualDownloadsRequested;
@@ -159,6 +164,8 @@ public sealed class LauncherSessionCoordinator : IDisposable
         gameSettingsPage.SetShellPageActive(isGameSettingsPage);
         if (isDownloadPage && settings is not null)
             await downloadPage.EnsureVersionsLoadedAsync();
+        if (NavigationCatalog.IsPage(page, NavigationCatalog.AiPage))
+            await aiPage.InitializeAsync();
 
         if (!isInitialized)
         {
@@ -250,6 +257,7 @@ public sealed class LauncherSessionCoordinator : IDisposable
 
         // 协调器通常与主窗口同寿命，但仍显式退订，防止窗口重建后旧实例继续响应页面事件。
         downloadPage.InstanceInstalled -= DownloadPage_InstanceInstalled;
+        aiPage.InstanceCatalogChanged -= stateSyncService.RequestSync;
         resourcesPage.ModpackImported -= DownloadPage_InstanceInstalled;
         resourcesPage.ModpackNameConfirmationRequested -= ResourcesPage_ModpackNameConfirmationRequested;
         resourcesPage.ModpackManualDownloadsRequested -= ResourcesPage_ModpackManualDownloadsRequested;

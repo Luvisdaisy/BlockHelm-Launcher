@@ -756,6 +756,81 @@
   <data name="Resources_ModpackDownloadFileExistsMessageFormat" xml:space="preserve">
     <value>A file with the same name already exists in the download location: {0}</value>
   </data>
+  <data name="Page_Ai" xml:space="preserve"><value>AI assistant</value></data>
+  <data name="Ai_NewChat" xml:space="preserve"><value>New chat</value></data>
+  <data name="Ai_You" xml:space="preserve"><value>You</value></data>
+  <data name="Ai_Welcome" xml:space="preserve"><value>What would you like to explore?</value></data>
+  <data name="Ai_SuggestMods" xml:space="preserve"><value>Create an optimized Fabric instance with quality-of-life mods</value></data>
+  <data name="Ai_SuggestMemory" xml:space="preserve"><value>How much memory should I give a modpack?</value></data>
+  <data name="Ai_SuggestWorld" xml:space="preserve"><value>How do I back up a world before updating?</value></data>
+  <data name="Ai_Scope" xml:space="preserve"><value>Review the plan before approving changes. On cancellation or failure, the assistant tries to remove only the newly created instance.</value></data>
+  <data name="Ai_Thinking" xml:space="preserve"><value>Thinking…</value></data>
+  <data name="Ai_ReasoningOnly" xml:space="preserve"><value>No final answer was returned. Retry or change models.</value></data>
+  <data name="Ai_StepLimit" xml:space="preserve"><value>Step limit reached. Try a smaller task.</value></data>
+  <data name="Ai_AuditError" xml:space="preserve"><value>Stopped because the audit log could not be written. Check disk space and permissions.</value></data>
+  <data name="Ai_Unverified" xml:space="preserve"><value>Installation was not verified. The operation did not complete.</value></data>
+  <data name="Ai_RolledBack" xml:space="preserve"><value>Rolled back the new instance “{0}”.</value></data>
+  <data name="Ai_RollbackFailed" xml:space="preserve"><value>Could not safely roll back “{0}”. Check your instance list.</value></data>
+  <data name="Ai_ReadVersions" xml:space="preserve"><value>Check latest stable versions</value></data>
+  <data name="Ai_ReadInstances" xml:space="preserve"><value>Check existing instances</value></data>
+  <data name="Ai_SearchMods" xml:space="preserve"><value>Search mods</value></data>
+  <data name="Ai_ReadModVersions" xml:space="preserve"><value>Find compatible releases</value></data>
+  <data name="Ai_ReadMods" xml:space="preserve"><value>Check installed mods</value></data>
+  <data name="Ai_CreateInstance" xml:space="preserve"><value>Create Fabric instance</value></data>
+  <data name="Ai_InstallMod" xml:space="preserve"><value>Install mod and requirements</value></data>
+  <data name="Ai_UnknownTool" xml:space="preserve"><value>Unknown tool</value></data>
+  <data name="Ai_Approval" xml:space="preserve"><value>Approval needed</value></data>
+  <data name="Ai_AllowOnce" xml:space="preserve"><value>Allow once</value></data>
+  <data name="Ai_AllowSession" xml:space="preserve"><value>Always allow this tool in this chat</value></data>
+  <data name="Ai_Deny" xml:space="preserve"><value>Reject</value></data>
+  <data name="Ai_AllowedOnce" xml:space="preserve"><value>Allowed once</value></data>
+  <data name="Ai_AllowedSession" xml:space="preserve"><value>Allowed for this chat</value></data>
+  <data name="Ai_Rejected" xml:space="preserve"><value>Rejected. This action did not run.</value></data>
+  <data name="Ai_Cancelled" xml:space="preserve"><value>Cancelled</value></data>
+  <data name="Ai_Running" xml:space="preserve"><value>Running</value></data>
+  <data name="Ai_Dependencies" xml:space="preserve"><value>Checking and installing requirements</value></data>
+  <data name="Ai_Installing" xml:space="preserve"><value>Installing</value></data>
+  <data name="Ai_Verifying" xml:space="preserve"><value>Verifying</value></data>
+  <data name="Ai_Completed" xml:space="preserve"><value>Completed</value></data>
+  <data name="Ai_Failed" xml:space="preserve"><value>Failed</value></data>
+  <data name="Ai_Details" xml:space="preserve"><value>Details</value></data>
+  <data name="Ai_CreatePreview" xml:space="preserve"><value>{0} · Minecraft {1} · Fabric {2} · Fabric API {3}</value></data>
+  <data name="Ai_ModPreview" xml:space="preserve"><value>{0} · {1} {2} · {3}</value></data>
+  <data name="Ai_ByteSize" xml:space="preserve"><value>{0:N0} bytes</value></data>
+  <data name="Ai_UnknownSize" xml:space="preserve"><value>Size unknown</value></data>
+  <data name="Ai_ApprovalHint" xml:space="preserve"><value>Stopping or failing rolls back the new instance. Chat grants expire on restart.</value></data>
+  <data name="Ai_Prompt" xml:space="preserve"><value>Write a message…</value></data>
+  <data name="Ai_Shortcuts" xml:space="preserve"><value>Enter to send · Shift+Enter for a new line</value></data>
+  <data name="Ai_Send" xml:space="preserve"><value>Send</value></data>
+  <data name="Ai_Stop" xml:space="preserve"><value>Stop</value></data>
+  <data name="Ai_Waiting" xml:space="preserve"><value>Waiting for a response…</value></data>
+  <data name="Ai_Stopped" xml:space="preserve"><value>Generation stopped</value></data>
+  <data name="Ai_Copy" xml:space="preserve"><value>Copy message</value></data>
+  <data name="Ai_CopyCode" xml:space="preserve"><value>Copy code</value></data>
+  <data name="Ai_Copied" xml:space="preserve"><value>Copied to clipboard</value></data>
+  <data name="Ai_CopyFailed" xml:space="preserve"><value>Couldn’t copy. Try again.</value></data>
+  <data name="Ai_Configure" xml:space="preserve"><value>Set up model</value></data>
+  <data name="Ai_Settings" xml:space="preserve"><value>Model settings</value></data>
+  <data name="Ai_ProviderLocal" xml:space="preserve"><value>Ollama</value></data>
+  <data name="Ai_ProviderOpenAi" xml:space="preserve"><value>OpenAI compatible</value></data>
+  <data name="Ai_BaseUrl" xml:space="preserve"><value>Base URL</value></data>
+  <data name="Ai_Key" xml:space="preserve"><value>API key (optional)</value></data>
+  <data name="Ai_KeyHint" xml:space="preserve"><value>Leave blank to keep the saved key.</value></data>
+  <data name="Ai_RemoveKey" xml:space="preserve"><value>Remove saved key</value></data>
+  <data name="Ai_Model" xml:space="preserve"><value>Model ID</value></data>
+  <data name="Ai_ManualModel" xml:space="preserve"><value>Enter a model ID or fetch the list</value></data>
+  <data name="Ai_ListModels" xml:space="preserve"><value>Fetch models</value></data>
+  <data name="Ai_Save" xml:space="preserve"><value>Save</value></data>
+  <data name="Ai_Privacy" xml:space="preserve"><value>Windows encrypts the key. Chats and audit logs are stored locally in plain text. The selected service receives chat content and tool results, which may include instance names and mod filenames.</value></data>
+  <data name="Ai_InvalidConfiguration" xml:space="preserve"><value>Check the model and key. Use HTTPS, or HTTP for localhost.</value></data>
+  <data name="Ai_AuthenticationError" xml:space="preserve"><value>Check your API key and model permissions.</value></data>
+  <data name="Ai_ModelError" xml:space="preserve"><value>Check the base URL and model ID. You can enter a model manually.</value></data>
+  <data name="Ai_RateLimited" xml:space="preserve"><value>Rate or quota limit reached. Try again later.</value></data>
+  <data name="Ai_NetworkError" xml:space="preserve"><value>Request failed. Check your connection and model service.</value></data>
+  <data name="Ai_InvalidResponse" xml:space="preserve"><value>Empty or interrupted response. Retry or check service compatibility.</value></data>
+  <data name="Ai_StorageError" xml:space="preserve"><value>Chat not fully saved. Copy important text and check disk space and permissions.</value></data>
+  <data name="Ai_HistoryError" xml:space="preserve"><value>Couldn’t load chat history. Check files and permissions.</value></data>
+  <data name="Ai_ConfigSaveError" xml:space="preserve"><value>Couldn’t save settings. Check write permissions and try again.</value></data>
   <data name="Page_Settings" xml:space="preserve">
     <value>Settings</value>
   </data>

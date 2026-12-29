@@ -24,6 +24,7 @@ using CommunityToolkit.Mvvm.Input;
 using Launcher.App.Models;
 using Launcher.App.Resources;
 using Launcher.App.Services;
+using Launcher.App.ViewModels.Ai;
 using Launcher.App.ViewModels.Multiplayer;
 using Launcher.App.ViewModels.Resources;
 using Launcher.App.ViewModels.Settings;
@@ -101,6 +102,7 @@ public sealed partial class MainViewModel : ObservableObject
         GameSettingsPageViewModel gameSettingsPage,
         MultiplayerPageViewModel multiplayerPage,
         ResourcesPageViewModel resourcesPage,
+        AiChatViewModel aiPage,
         SettingsPageViewModel settingsPage,
         GameManagementViewModel gameManagement,
         IWindowService windowService,
@@ -126,6 +128,7 @@ public sealed partial class MainViewModel : ObservableObject
         GameSettingsPage = gameSettingsPage;
         MultiplayerPage = multiplayerPage;
         ResourcesPage = resourcesPage;
+        AiPage = aiPage;
         SettingsPage = settingsPage;
         GameManagement = gameManagement;
         LaunchStatusDialog = launchStatusDialog;
@@ -171,6 +174,8 @@ public sealed partial class MainViewModel : ObservableObject
     public MultiplayerPageViewModel MultiplayerPage { get; }
 
     public ResourcesPageViewModel ResourcesPage { get; }
+
+    public AiChatViewModel AiPage { get; }
 
     public SettingsPageViewModel SettingsPage { get; }
 

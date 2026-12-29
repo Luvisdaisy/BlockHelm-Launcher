@@ -33,11 +33,12 @@ internal static class NavigationCatalog
     public const string GameSettingsPage = "GameSettings";
     public const string MultiplayerPage = "Multiplayer";
     public const string ResourcesPage = "Resources";
+    public const string AiPage = "Ai";
     public const string SettingsPage = "Settings";
 
     /// <summary>
     /// 侧边栏按钮自上而下的顺序，页面切换动画的方向以此为准：目标排在下方就自下而上进入。
-    /// 前七项由 <see cref="CreatePrimaryItems"/> 铺开，<see cref="InstallPage"/> 由下载任务
+    /// 前八项由 <see cref="CreatePrimaryItems"/> 铺开，<see cref="InstallPage"/> 由下载任务
     /// 按钮承载并停靠在菜单底部，因此排在最后。改动菜单顺序时必须同步这里，否则动画会反向。
     /// </summary>
     public static readonly string[] PageOrder =
@@ -48,6 +49,7 @@ internal static class NavigationCatalog
         DownloadPage,
         GameSettingsPage,
         ResourcesPage,
+        AiPage,
         SettingsPage,
         InstallPage
     ];
@@ -73,6 +75,7 @@ internal static class NavigationCatalog
             new NavigationItem { Page = DownloadPage, Title = Strings.Page_Download, Icon = "\uE896", IconKey = "main_menu_instance_download" },
             new NavigationItem { Page = GameSettingsPage, Title = Strings.Page_GameSettings, Icon = "\uE713", IconKey = "main_menu_instance_setting" },
             new NavigationItem { Page = ResourcesPage, Title = Strings.Page_Resources, Icon = "\uE8F1", IconKey = "main_menu_library" },
+            new NavigationItem { Page = AiPage, Title = Strings.Page_Ai, Icon = "\uE8BD", IconKey = "main_menu_ai" },
             new NavigationItem { Page = SettingsPage, Title = Strings.Page_Settings, Icon = "\uE713", IconKey = "main_menu_setting" }
         ];
     }

@@ -50,6 +50,9 @@ public sealed class LauncherPathProvider
     public string DefaultAccountDataDirectory =>
         Path.Combine(roamingApplicationDataDirectory, ApplicationId, "accounts");
 
+    public string AiDataDirectory =>
+        Path.Combine(roamingApplicationDataDirectory, ApplicationId, "ai");
+
     public string DefaultMinecraftDirectory =>
         Path.Combine(applicationBaseDirectory, ".minecraft");
 
