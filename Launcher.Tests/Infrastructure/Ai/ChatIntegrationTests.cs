@@ -1,10 +1,12 @@
-/*
+﻿/*
  * BlockHelm Launcher
  * Copyright (C) 2026 Quan Zhou
  * SPDX-License-Identifier: GPL-3.0-only
  */
 
 using System.Net;
+using System.Text;
+using Launcher.Infrastructure.Accounts.Credentials;
 using System.Text.Json;
 using Launcher.App.Services;
 using Launcher.App.ViewModels.Ai;
@@ -39,6 +41,78 @@ public sealed class ChatIntegrationTests : TestTempDirectory
     private JsonlChatSessionStore History => new(Paths, NullLogger<JsonlChatSessionStore>.Instance);
 
     [Fact]
+    public async Task NetworkAndRateLimitRetryOnlyBeforeFirstDeltaAndRespectRetryAfter()
+    {
+        var handler = new RetryHandler(attempt => attempt switch
+        {
+            1 => throw new HttpRequestException(),
+            2 => new(HttpStatusCode.TooManyRequests)
+            {
+                Headers = { RetryAfter = new(TimeSpan.FromSeconds(4)) }
+            },
+            _ => new(HttpStatusCode.OK) { Content = new StringContent(Stream) }
+        });
+        var waits = new List<TimeSpan>();
+        using var client = new OpenAiStreamingClient(new HttpClient(handler), new StubEndpoints(),
+            NullLogger<OpenAiStreamingClient>.Instance, (wait, _) => { waits.Add(wait); return Task.CompletedTask; });
+        var events = await RunAsync(client, new(Url, "demo", false));
+        Assert.Equal(ChatError.None, events.Last().Error);
+        Assert.Equal("hello 世界", events.Last().Session!.Messages.Last().Parts[0].Text);
+        Assert.Equal(new[] { TimeSpan.FromMilliseconds(500), TimeSpan.FromSeconds(4) }, waits);
+    }
+
+    [Fact]
+    public async Task RateLimitAfterPartialReplyIsNeverReplayed()
+    {
+        var handler = new RetryHandler(_ => new(HttpStatusCode.OK)
+        {
+            Content = new StringContent(Stream.Replace("[DONE]", """{"error":{"code":"rate_limit_exceeded"}}"""))
+        });
+        using var client = CreateClient(handler);
+        var events = await RunAsync(client, new(Url, "demo", false));
+        Assert.Equal(ChatError.RateLimited, events.Last().Error);
+        Assert.Equal("hello 世界", events.Last().Session!.Messages.Last().Parts[0].Text);
+        Assert.Equal(1, handler.Attempts);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ModelListBackoffIsBoundedAndCancellable(bool cancel)
+    {
+        var handler = new RetryHandler(_ => new(HttpStatusCode.TooManyRequests));
+        using var cts = new CancellationTokenSource();
+        using var client = new OpenAiStreamingClient(new HttpClient(handler), new StubEndpoints(),
+            NullLogger<OpenAiStreamingClient>.Instance, (_, token) =>
+            {
+                if (cancel)
+                    cts.Cancel();
+                token.ThrowIfCancellationRequested();
+                return Task.CompletedTask;
+            });
+        if (cancel)
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.ListModelsAsync(Url, "", cts.Token));
+        else
+            Assert.Equal(ChatError.RateLimited, (await Assert.ThrowsAsync<ChatException>(() =>
+                client.ListModelsAsync(Url, "", cts.Token))).Error);
+        Assert.Equal(cancel ? 1 : 3, handler.Attempts);
+    }
+
+    private sealed class StubEndpoints : IChatEndpointResolver
+    {
+        public string NormalizeUrl(string url) => url;
+        public Task<string> ResolveKeyAsync(string url, string? key, CancellationToken token, Guid profileId) =>
+            Task.FromResult(key ?? "");
+    }
+
+    private sealed class RetryHandler(Func<int, HttpResponseMessage> respond) : HttpMessageHandler
+    {
+        public int Attempts { get; private set; }
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
+            Task.FromResult(respond(++Attempts));
+    }
+
+    [Fact]
     public async Task LocalModelListIsOptionalAndOnlyUsesTheRequestedEndpoint()
     {
         var handler = new TestHandler("""{"data":[{"id":"model-b"},{"id":"model-a"},{"id":"model-b"}]}""");
@@ -57,10 +131,10 @@ public sealed class ChatIntegrationTests : TestTempDirectory
     {
         var handler = new TestHandler(Stream);
         using var client = CreateClient(handler);
-        await Assert.ThrowsAsync<ChatException>(() => Configuration.SaveAsync(url, "demo", "secret"));
+        await Assert.ThrowsAsync<ChatException>(() => SaveAsync(url, "demo", "secret"));
         await Assert.ThrowsAsync<ChatException>(() => client.ListModelsAsync(url, "secret", default));
         Assert.Null(handler.Url);
-        Assert.Null(await Configuration.LoadAsync());
+        Assert.Null(await LoadAsync());
     }
 
     [Fact]
@@ -68,9 +142,9 @@ public sealed class ChatIntegrationTests : TestTempDirectory
     {
         var config = Configuration;
         const string secret = "test-secret-for-dpapi";
-        await config.SaveAsync(Url + "/", "first", secret);
-        await config.SaveAsync(Url, "second", null);
-        var restored = await Configuration.LoadAsync();
+        await SaveAsync(Url + "/", "first", secret);
+        await SaveAsync(Url, "second", null);
+        var restored = await LoadAsync();
         Assert.Equal(new ChatConfiguration(Url, "second", true), restored);
         var path = Path.Combine(Paths.AiDataDirectory, "config.json");
         var json = await File.ReadAllTextAsync(path);
@@ -89,7 +163,236 @@ public sealed class ChatIntegrationTests : TestTempDirectory
         var failure = await Assert.ThrowsAsync<ChatException>(() => config.ResolveKeyAsync(other, null, default));
         Assert.Equal(ChatError.Configuration, failure.Error);
         await File.WriteAllTextAsync(path, json);
-        Assert.False((await config.SaveAsync(other, "second", null)).HasApiKey);
+        Assert.False((await SaveAsync(other, "second", null)).HasApiKey);
+    }
+
+    [Fact]
+    public async Task LegacyProfilesMigrateAtomicallyWithoutCombiningAccountsOrLosingOptions()
+    {
+        var second = Guid.NewGuid();
+        var path = Path.Combine(Directory.CreateDirectory(Paths.AiDataDirectory).FullName, "config.json");
+        byte[] Protect(string key) => WindowsDpapiProtector.Protect(Encoding.UTF8.GetBytes(Url + "\n" + key));
+        var profiles = new[]
+        {
+            new { baseUrl = Url, model = "legacy", protectedKey = Protect("first-secret"), profileId = Guid.Empty,
+                profileName = "First", temperature = 0.25, maxTokens = 128 },
+            new { baseUrl = Url, model = "second", protectedKey = Protect("second-secret"), profileId = second,
+                profileName = "Other", temperature = 0.0, maxTokens = 512 }
+        };
+        var config = Configuration;
+        var invalid = JsonSerializer.Serialize(new[] { profiles[0], profiles[0] });
+        await File.WriteAllTextAsync(path, invalid);
+        await Assert.ThrowsAsync<ChatException>(() => config.LoadSettingsAsync());
+        Assert.Equal(invalid, await File.ReadAllTextAsync(path));
+
+        await File.WriteAllTextAsync(path, JsonSerializer.Serialize(profiles));
+        var settings = await config.LoadSettingsAsync();
+        Assert.Equal(Guid.Empty, settings.DefaultProviderId);
+        Assert.Equal(new[] { "First", "Other" }, settings.Providers.Select(p => p.Name));
+        Assert.Equal("legacy", settings.DefaultProvider!.DefaultModel);
+        Assert.Equal(new ChatGeneration(0.25, 128), settings.CurrentGeneration);
+        Assert.Equal(new ChatGeneration(0, 512), (settings with { DefaultProviderId = second }).CurrentGeneration);
+        Assert.Equal("second-secret", await config.ResolveKeyAsync(Url, null, default, second));
+        Assert.Equal("first-secret", await config.ResolveKeyAsync(Url, null, default));
+        Assert.Empty(await config.ResolveKeyAsync(Url, null, default, Guid.NewGuid()));
+        await Assert.ThrowsAsync<ChatException>(() => config.SaveSettingsAsync(settings with { Generation = new(2.1) }));
+        var json = await File.ReadAllTextAsync(path);
+        Assert.Contains("\"providers\"", json);
+        Assert.DoesNotContain("secret", json);
+        Assert.Equal("legacy", (await Configuration.LoadSettingsAsync()).DefaultProvider!.DefaultModel);
+        var savedBehavior = await config.SaveSettingsAsync(settings with { Stream = false });
+        Assert.Equal(new ChatGeneration(0, 512), (savedBehavior with { DefaultProviderId = second }).CurrentGeneration);
+    }
+
+    [Fact]
+    public async Task ProviderDraftDiscoverySelectionAndHistoryShareTheSavedStateWithChat()
+    {
+        var handler = new TestHandler("""{"data":[{"id":"alpha"},{"id":"beta"},{"id":"unused"}]}""");
+        using var client = CreateClient(handler);
+        var store = History;
+        using var assistant = CreateClient(new TestHandler(Stream));
+        await RunAsync(assistant, new(Url, "example", false));
+        var chat = CreateChat(client, store);
+        using var persistence = new SettingsPersistenceCoordinator(new TestSettingsService(new()), new StatusService(), NullLogger.Instance);
+        var vm = new AiSettingsViewModel(persistence, chat, client, NullLogger<AiSettingsViewModel>.Instance);
+        await vm.InitializeAsync();
+        Assert.Single(chat.Sessions);
+        var navigated = false;
+        chat.SettingsRequested += () => navigated = true;
+        chat.Prompt = "hello";
+        await chat.SendCommand.ExecuteAsync(null);
+        Assert.True(navigated);
+        Assert.Equal("hello", chat.Prompt);
+
+        vm.AddProviderCommand.Execute(null);
+        var draft = vm.Draft!;
+        draft.Preset = draft.Presets[^1];
+        draft.BaseUrl = "http://remote.example";
+        draft.UpdateKey("never-send");
+        await vm.TestConnectionCommand.ExecuteAsync(null);
+        Assert.Null(handler.Url);
+        Assert.NotEmpty(vm.Error);
+        Assert.True(draft.HasDraftKey);
+        draft.BaseUrl = Url;
+        Assert.False(draft.HasDraftKey);
+        draft.UpdateKey("secret-4321");
+        vm.CloseDialogCommand.Execute(null);
+        vm.AddProviderCommand.Execute(null);
+        await vm.TestConnectionCommand.ExecuteAsync(null);
+        Assert.Equal("Bearer secret-4321", handler.Authorization);
+        Assert.Empty((await Configuration.LoadSettingsAsync()).Providers);
+        await vm.SaveProviderCommand.ExecuteAsync(null);
+        Assert.Equal("4321", vm.Detail!.Entry.KeySuffix);
+        Assert.Empty(vm.Models);
+        await vm.SearchModelsCommand.ExecuteAsync(null);
+        vm.Query = "ALP";
+        Assert.Single(vm.Results.Cast<AiModelChoice>()).Selected = true;
+        vm.Query = "beta";
+        Assert.Single(vm.Results.Cast<AiModelChoice>()).Selected = true;
+        await vm.AddModelsCommand.ExecuteAsync(null);
+        Assert.Equal(new[] { "alpha", "beta" }, chat.Configuration.Models);
+        chat.Configuration.SelectedModel = "beta";
+        Assert.Equal("beta", chat.Configuration.Current!.Model);
+        chat.NewChatCommand.Execute(null);
+        Assert.Equal("alpha", chat.Configuration.Current!.Model);
+        await vm.DefaultModelCommand.ExecuteAsync(vm.Models[1]);
+        Assert.Equal("beta", chat.Configuration.Current!.Model);
+        await vm.ToggleModelCommand.ExecuteAsync(vm.Models[1]);
+        Assert.Equal("alpha", chat.Configuration.Current!.Model);
+
+        vm.EditProviderCommand.Execute(null);
+        vm.Draft!.UpdateKey("replacement-7654");
+        vm.CloseDialogCommand.Execute(null);
+        vm.ShowProvidersCommand.Execute(null);
+        vm.Stream = false;
+        await vm.SaveBehaviorCommand.ExecuteAsync(null);
+        Assert.Equal("secret-4321", await Configuration.ResolveKeyAsync(Url, null, default, draft.Id));
+        var active = ChatConfiguration.Resolve(await Configuration.LoadSettingsAsync());
+        Assert.Equal(new(Url, "alpha", true, ProviderId: draft.Id, Stream: false), active);
+        vm.ShowProviderCommand.Execute(vm.Sections[0]);
+        vm.EditProviderCommand.Execute(null);
+        await vm.SaveProviderCommand.ExecuteAsync(null);
+        Assert.Equal("replacement-7654", await Configuration.ResolveKeyAsync(Url, null, default, draft.Id));
+
+        vm.AskClearCommand.Execute(null);
+        Assert.Single(await History.ListAsync());
+        await vm.ConfirmClearCommand.ExecuteAsync(null);
+        Assert.Empty(chat.Sessions);
+        Assert.Empty(await History.ListAsync());
+        Assert.NotNull(chat.Configuration.Current);
+    }
+
+    [Fact]
+    public async Task DisablingDefaultProviderPausesSendingWithoutRoutingToAnotherProvider()
+    {
+        var handler = new TestHandler(Stream);
+        using var client = CreateClient(handler);
+        var store = History;
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var settings = ChatSettings.Empty
+            .WithProvider(new(first, "A", Url, ChatProvider.OpenAiCompatible, [new("a-model")], "a-model"))
+            .WithProvider(new(second, "B", "https://other.example/v1", ChatProvider.OpenAiCompatible,
+                [new("b-model")], "b-model"))
+            with { DefaultProviderId = first };
+        await Configuration.SaveSettingsAsync(settings, first, "key");
+        var chat = CreateChat(client, store);
+        await chat.InitializeAsync();
+        chat.Prompt = "first";
+        await chat.SendCommand.ExecuteAsync(null);
+        Assert.Equal(1, handler.Requests);
+        var messages = chat.Messages.Count;
+
+        await chat.Configuration.SaveAsync(settings.WithProvider(settings.Providers[0] with { Enabled = false }));
+        var navigated = 0;
+        chat.SettingsRequested += () => navigated++;
+        chat.Prompt = "second";
+        await chat.SendCommand.ExecuteAsync(null);
+        Assert.Null(chat.Configuration.Current);
+        Assert.Empty(chat.Configuration.Models);
+        Assert.Equal(1, navigated);
+        Assert.Equal(1, handler.Requests);
+        Assert.Equal(messages, chat.Messages.Count);
+        Assert.Equal("second", chat.Prompt);
+    }
+
+    [Theory]
+    [InlineData(ChatProvider.OpenAiCompatible)]
+    [InlineData(ChatProvider.Ollama)]
+    public async Task NonStreamingRequestsPreserveToolCallsAndUsage(ChatProvider protocol)
+    {
+        var handler = new TestHandler(protocol == ChatProvider.Ollama
+            ? """
+              {"message":{"content":"ok","tool_calls":[{"function":{"name":"query","arguments":{}}}]},
+               "done":true,"prompt_eval_count":10,"eval_count":2}
+              """
+            : """
+              {"choices":[{"message":{"content":"ok","tool_calls":[{"id":"a","function":{"name":"query","arguments":"{}"}}]},
+                "finish_reason":"tool_calls"}],"usage":{"prompt_tokens":10,"completion_tokens":2}}
+              """);
+        using var client = CreateClient(handler);
+        var deltas = new List<LlmDelta>();
+        await foreach (var delta in client.StreamAsync(new(Url, "demo", false, protocol, Stream: false),
+            new("system", [], []), default))
+            deltas.Add(delta);
+        Assert.Equal("ok", deltas.Single(d => d.Text is not null).Text);
+        Assert.Equal(12, deltas.Single(d => d.Usage is not null).Usage!.Total);
+        Assert.Equal("query", deltas.Single(d => d.Call is not null).Call!.Name);
+        using var body = JsonDocument.Parse(handler.Body);
+        Assert.False(body.RootElement.GetProperty("stream").GetBoolean());
+        Assert.False(body.RootElement.TryGetProperty("stream_options", out _));
+    }
+
+    [Theory]
+    [InlineData(ChatProvider.OpenAiCompatible)]
+    [InlineData(ChatProvider.Ollama)]
+    public async Task UsageAndGenerationOptionsRoundTripWithoutReplayingUsage(ChatProvider provider)
+    {
+        var native = provider == ChatProvider.Ollama;
+        var handler = new TestHandler(native
+            ? """{"message":{"content":"answer"},"done":true,"prompt_eval_count":11,"eval_count":3}"""
+            : Stream.Replace("\"usage\":{}", "\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":3,\"total_tokens\":14}"));
+        using var client = CreateClient(handler);
+        var settings = await SaveAsync(Url, "demo", "key", provider, new(0.25, 100));
+        var events = await RunAsync(client, settings);
+        Assert.Equal("Bearer key", handler.Authorization);
+        var saved = await History.LoadAsync(events.Last().Session!.Id);
+        Assert.Equal(new TokenUsage(11, 3, 14), saved.Messages.Last().Usage);
+        await RunAsync(client, settings, saved);
+        using var body = JsonDocument.Parse(handler.Body);
+        var root = body.RootElement;
+        var options = native ? root.GetProperty("options") : root;
+        Assert.Equal(0.25, options.GetProperty("temperature").GetDouble());
+        Assert.Equal(100, options.GetProperty(native ? "num_predict" : "max_tokens").GetInt32());
+        if (!native)
+            Assert.True(root.GetProperty("stream_options").GetProperty("include_usage").GetBoolean());
+        Assert.DoesNotContain("usage", root.GetProperty("messages").GetRawText());
+    }
+
+    [Fact]
+    public async Task SessionManagementPreservesMessagesAndExcludesUnrelatedFiles()
+    {
+        using var client = CreateClient(new TestHandler(Stream));
+        var config = await SaveAsync(Url, "demo", null);
+        var session = (await RunAsync(client, config)).Last().Session!;
+        var path = HistoryPath();
+        var original = File.ReadAllLines(path).Skip(1).ToArray();
+        await History.RenameAsync(session.Id, "Renamed");
+        Assert.Equal(original, File.ReadAllLines(path).Skip(1));
+        var loaded = await History.LoadAsync(session.Id);
+        Assert.Equal("Renamed", loaded.Summary().Title);
+        await RunAsync(client, config, loaded);
+        Assert.Equal("Renamed", Assert.Single(await History.ListAsync()).Title);
+
+        var other = (await RunAsync(client, config)).Last().Session!;
+        await History.DeleteAsync(session.Id);
+        Assert.Equal(other.Id, Assert.Single(await History.ListAsync()).Id);
+        var unrelated = Path.Combine(Path.GetDirectoryName(path)!, "other.jsonl");
+        await File.WriteAllTextAsync(unrelated, "keep");
+        await History.ClearAsync();
+        Assert.Empty(await History.ListAsync());
+        Assert.Equal("keep", await File.ReadAllTextAsync(unrelated));
+        Assert.Equal(config, await LoadAsync());
     }
 
     [Fact]
@@ -131,12 +434,8 @@ public sealed class ChatIntegrationTests : TestTempDirectory
     {
         var store = new PausedStore(History);
         using var client = CreateClient(new TestHandler(Stream));
-        var config = Configuration;
-        await config.SaveAsync(Url, "demo", string.Empty);
-        var vm = new AiChatViewModel(NewLoop(client, store), store,
-            new AiConfigurationViewModel(config, client, NullLogger<AiConfigurationViewModel>.Instance),
-            ImmediateUiDispatcher.Instance, new ClipboardService(ImmediateUiDispatcher.Instance,
-                NullLogger<ClipboardService>.Instance), new FloatingMessageService(), NullLogger<AiChatViewModel>.Instance);
+        await SaveAsync(Url, "demo", string.Empty);
+        var vm = CreateChat(client, store);
         await vm.InitializeAsync();
         vm.Messages.CollectionChanged += (_, _) =>
         {
@@ -197,6 +496,101 @@ public sealed class ChatIntegrationTests : TestTempDirectory
     }
 
     [Fact]
+    public async Task OllamaUsesNativeChatWithRaisedContextAndParsesToolCalls()
+    {
+        var handler = new TestHandler("""
+            {"message":{"role":"assistant","thinking":"分析"},"done":false}
+            {"message":{"role":"assistant","content":"正在查询"},"done":false}
+            {"message":{"role":"assistant","content":"","tool_calls":[{"id":"call_1","function":{"name":"list_instances","arguments":{}}}]},"done":false}
+            {"message":{"role":"assistant","content":""},"done":true,"done_reason":"stop"}
+            """);
+        using var client = CreateClient(handler);
+        var config = new ChatConfiguration("http://localhost:11434/v1", "qwen3.5:9b", false, ChatProvider.Ollama);
+        var request = new LlmRequest("system", [],
+            [new AgentToolDefinition("list_instances", "List", JsonSerializer.SerializeToElement(new { type = "object" }))]);
+        var deltas = new List<LlmDelta>();
+        await foreach (var delta in client.StreamAsync(config, request, default))
+            deltas.Add(delta);
+
+        Assert.Equal("http://localhost:11434/api/chat", handler.Url);
+        using var body = JsonDocument.Parse(handler.Body);
+        Assert.Equal(16384, body.RootElement.GetProperty("options").GetProperty("num_ctx").GetInt32());
+        Assert.Equal("qwen3.5:9b", body.RootElement.GetProperty("model").GetString());
+        Assert.Equal("list_instances", body.RootElement.GetProperty("tools")[0]
+            .GetProperty("function").GetProperty("name").GetString());
+        Assert.Contains(deltas, delta => delta.Reasoning);
+        Assert.Contains(deltas, delta => delta.Text == "正在查询");
+        var call = Assert.Single(deltas, delta => delta.Call is not null).Call!;
+        Assert.Equal("call_1", call.CallId);
+        Assert.Equal("list_instances", call.Name);
+        Assert.Equal("{}", call.Arguments);
+    }
+
+    [Fact]
+    public async Task OllamaNativeHistoryUsesToolNameAndObjectArguments()
+    {
+        var handler = new TestHandler("""{"message":{"role":"assistant","content":"好的"},"done":true,"done_reason":"stop"}""");
+        using var client = CreateClient(handler);
+        var call = new ToolExecution("call_1", "list_instances", false, """{"instanceName":"Fresh"}""");
+        var messages = new List<ChatMessage>
+        {
+            new(Guid.NewGuid(), null, DateTimeOffset.UtcNow, ChatRole.User,
+                [new(ChatPartKind.Text, ChatPartState.Done, "查实例")]),
+            new(Guid.NewGuid(), null, DateTimeOffset.UtcNow, ChatRole.Assistant,
+                [new(ChatPartKind.ToolCall, ChatPartState.Done, "", Tool: call)]),
+            new(Guid.NewGuid(), null, DateTimeOffset.UtcNow, ChatRole.Tool,
+                [new(ChatPartKind.ToolExecution, ChatPartState.Done, "", Tool: call with { Result = "{\"instances\":[]}" })])
+        };
+        var config = new ChatConfiguration("http://localhost:11434/v1", "qwen3.5:9b", false, ChatProvider.Ollama);
+        var deltas = new List<LlmDelta>();
+        await foreach (var delta in client.StreamAsync(config, new("system", messages, []), default))
+            deltas.Add(delta);
+
+        Assert.Contains(deltas, delta => delta.Text == "好的");
+        using var body = JsonDocument.Parse(handler.Body);
+        var wire = body.RootElement.GetProperty("messages").EnumerateArray().ToArray();
+        Assert.Equal("system", wire[0].GetProperty("role").GetString());
+        var arguments = wire[2].GetProperty("tool_calls")[0].GetProperty("function").GetProperty("arguments");
+        Assert.Equal(JsonValueKind.Object, arguments.ValueKind);
+        Assert.Equal("Fresh", arguments.GetProperty("instanceName").GetString());
+        Assert.Equal("tool", wire[3].GetProperty("role").GetString());
+        Assert.Equal("list_instances", wire[3].GetProperty("tool_name").GetString());
+        Assert.Equal("{\"instances\":[]}", wire[3].GetProperty("content").GetString());
+    }
+
+    [Fact]
+    public async Task OllamaTruncatedNativeStreamFailsInsteadOfReturningPartialReply()
+    {
+        var handler = new TestHandler("""
+            {"message":{"role":"assistant","content":"半截"},"done":false}
+            {"message":{"role":"assistant","content":""},"done":true,"done_reason":"length"}
+            """);
+        using var client = CreateClient(handler);
+        var config = new ChatConfiguration("http://localhost:11434/v1", "qwen3.5:9b", false, ChatProvider.Ollama);
+        var failure = await Assert.ThrowsAsync<ChatException>(async () =>
+        {
+            await foreach (var _ in client.StreamAsync(config, new("system", [], []), default))
+            {
+            }
+        });
+        Assert.Equal(ChatError.OutputLimit, failure.Error);
+    }
+
+    [Fact]
+    public async Task ProviderChoicePersistsAndLegacyOllamaConfigIsInferred()
+    {
+        await SaveAsync("http://localhost:11434/v1", "qwen3.5:9b", null, provider: ChatProvider.Ollama);
+        var saved = await LoadAsync();
+        Assert.Equal(ChatProvider.Ollama, saved!.Provider);
+
+        var path = Path.Combine(Paths.AiDataDirectory, "config.json");
+        await File.WriteAllTextAsync(path,
+            """{"baseUrl":"http://localhost:11434/v1","model":"qwen3.5:9b","protectedKey":null}""");
+        var legacy = await LoadAsync();
+        Assert.Equal(ChatProvider.Ollama, legacy!.Provider);
+    }
+
+    [Fact]
     public void InterleavedCallsAreOrderedByIndexAndRequireAnExplicitFinish()
     {
         var decoder = new OpenAiStreamDecoder();
@@ -206,6 +600,19 @@ public sealed class ChatIntegrationTests : TestTempDirectory
         Assert.Collection(decoder.Complete(),
             call => Assert.Equal("first", call.CallId),
             call => Assert.Equal("""{"query":"mod"}""", call.Arguments));
+    }
+
+    [Fact]
+    public async Task OllamaRetriesReasoningOnlyOnceWithoutThinking()
+    {
+        var handler = new TestHandler("""{"message":{"thinking":"private"},"done":true,"done_reason":"stop"}""");
+        using var client = CreateClient(handler);
+        var events = await RunAsync(client, new("http://localhost:11434", "demo", false, ChatProvider.Ollama));
+        Assert.Equal(2, handler.Requests);
+        using var body = JsonDocument.Parse(handler.Body);
+        Assert.False(body.RootElement.GetProperty("think").GetBoolean());
+        Assert.DoesNotContain("private", handler.Body);
+        Assert.Equal(ChatError.ReasoningOnly, events.Last().Error);
     }
 
     [Fact]
@@ -283,6 +690,21 @@ public sealed class ChatIntegrationTests : TestTempDirectory
         Assert.Equal(original + "{", await File.ReadAllTextAsync(path));
     }
 
+    private AiChatViewModel CreateChat(ILlmClient client, IChatSessionStore store) =>
+        new(NewLoop(client, store), store, new AiConfigurationViewModel(Configuration, NullLogger<AiConfigurationViewModel>.Instance),
+            ImmediateUiDispatcher.Instance, new ClipboardService(ImmediateUiDispatcher.Instance,
+                NullLogger<ClipboardService>.Instance), new FloatingMessageService(), NullLogger<AiChatViewModel>.Instance);
+
+    private async Task<ChatConfiguration?> LoadAsync() => ChatConfiguration.Resolve(await Configuration.LoadSettingsAsync());
+
+    private async Task<ChatConfiguration> SaveAsync(string url, string model, string? key,
+        ChatProvider provider = ChatProvider.OpenAiCompatible, ChatGeneration? generation = null)
+    {
+        var settings = ChatSettings.Empty.WithProvider(new(Guid.Empty, "", url, provider, [new(model)], model));
+        return ChatConfiguration.Resolve(await Configuration.SaveSettingsAsync(
+            settings with { Generation = generation ?? new() }, Guid.Empty, key))!;
+    }
+
     private string HistoryPath() => Directory.GetFiles(Path.Combine(Paths.AiDataDirectory, "sessions"), "*.jsonl").Single();
 
     private OpenAiStreamingClient CreateClient(HttpMessageHandler handler) =>
@@ -301,12 +723,14 @@ public sealed class ChatIntegrationTests : TestTempDirectory
 
     private sealed class TestHandler(string response, HttpStatusCode status = HttpStatusCode.OK) : HttpMessageHandler
     {
+        public int Requests { get; private set; }
         public string? Url { get; private set; }
         public string? Authorization { get; private set; }
         public string Body { get; private set; } = string.Empty;
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
+            Requests++;
             Url = request.RequestUri?.AbsoluteUri;
             Authorization = request.Headers.Authorization?.ToString();
             Body = request.Content is null ? string.Empty : await request.Content.ReadAsStringAsync(token);
@@ -322,6 +746,10 @@ public sealed class ChatIntegrationTests : TestTempDirectory
         public Task<IReadOnlyList<ChatSessionSummary>> ListAsync(CancellationToken token) => inner.ListAsync(token);
 
         public Task<ChatSession> LoadAsync(Guid id, CancellationToken token) => inner.LoadAsync(id, token);
+
+        public Task RenameAsync(Guid id, string title, CancellationToken token) => inner.RenameAsync(id, title, token);
+        public Task DeleteAsync(Guid id, CancellationToken token) => inner.DeleteAsync(id, token);
+        public Task ClearAsync(CancellationToken token) => inner.ClearAsync(token);
 
         public async Task AppendAsync(Guid id, ChatMessage message, CancellationToken token)
         {

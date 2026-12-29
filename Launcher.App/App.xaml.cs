@@ -143,6 +143,7 @@ public partial class App : System.Windows.Application
             services.AddLauncherInfrastructure();
             services.AddSingleton<DpapiChatConfigurationStore>();
             services.AddSingleton<IChatConfigurationStore>(provider => provider.GetRequiredService<DpapiChatConfigurationStore>());
+            services.AddSingleton<IChatEndpointResolver>(provider => provider.GetRequiredService<DpapiChatConfigurationStore>());
             services.AddSingleton<IChatSessionStore, JsonlChatSessionStore>();
             services.AddSingleton<ILlmClient, OpenAiStreamingClient>();
             services.AddSingleton<IAgentTool, LatestVersionsTool>();
@@ -159,6 +160,7 @@ public partial class App : System.Windows.Application
             services.AddSingleton<IAgentLoop, AgentLoop>();
             services.AddSingleton<AiConfigurationViewModel>();
             services.AddSingleton<AiChatViewModel>();
+            services.AddSingleton<AiSettingsViewModel>();
             services.AddSingleton<IStatusService, StatusService>();
             services.AddSingleton<IFloatingMessageService, FloatingMessageService>();
             services.AddSingleton<IWindowService, WindowService>();

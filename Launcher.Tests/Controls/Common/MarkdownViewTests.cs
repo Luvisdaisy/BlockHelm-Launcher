@@ -98,7 +98,7 @@ public sealed class MarkdownViewTests
     }
 
     [Fact]
-    public void CharacterAndNodeLimitsShowLocalizedTruncationNotice()
+    public void ReleaseNotesRetainCharacterLimitAndLongListsRenderCompletely()
     {
         RunOnStaThread(() =>
         {
@@ -114,9 +114,169 @@ public sealed class MarkdownViewTests
             {
                 Markdown = "# Release\n\n" + string.Join('\n', Enumerable.Range(1, 500).Select(index => $"- Item {index}"))
             };
-            Assert.Contains(
-                manyItems.RenderedElements,
-                element => ReadText(element).Contains(Strings.Markdown_ContentTruncated, StringComparison.Ordinal));
+            Assert.Contains("Item 500", ReadText(manyItems.RenderedElements[^1]));
+            var chat = new MarkdownView { Incremental = true, Markdown = oversized.Markdown + "end" };
+            Assert.EndsWith("end", ReadText(chat.RenderedElements[^1]));
+        });
+    }
+
+    [Fact]
+    public void StreamingReusesPrefixCodeAndTableAndResetsForRecycledMessages()
+    {
+        RunOnStaThread(() =>
+        {
+            var view = new MarkdownView { Incremental = true, CopyCodeCommand = new RecordingCommand(),
+                Markdown = "# Title\n\n```cs\nfirst" };
+            var heading = view.RenderedElements[0];
+            var code = Assert.IsType<Border>(view.RenderedElements[1]);
+            view.Markdown += " line\n```\n\n| Name | Value |\n| --- | --- |\n| A | 1 |\n| B |";
+            Assert.Same(heading, view.RenderedElements[0]);
+            Assert.Same(code, view.RenderedElements[1]);
+            var panel = Assert.IsType<DockPanel>(code.Child);
+            Assert.Equal("first line", Assert.IsType<Button>(panel.Children[0]).CommandParameter);
+            var table = Assert.IsType<Border>(view.RenderedElements[2]);
+            var cell = Assert.IsType<Grid>(table.Child).Children[0];
+            view.Markdown += " 2 |\n\nDone";
+            Assert.Same(code, view.RenderedElements[1]);
+            Assert.Same(table, view.RenderedElements[2]);
+            Assert.Same(cell, Assert.IsType<Grid>(table.Child).Children[0]);
+            Assert.Contains("B2", ReadText(table));
+            Assert.Equal("Done", ReadText(view.RenderedElements[^1]));
+            view.Markdown = "Replacement";
+            Assert.Equal("Replacement", ReadText(Assert.Single(view.RenderedElements)));
+        });
+    }
+
+    [Fact]
+    public void IncrementalParsingSkipsCompletedBlocksAndMatchesWholeDocumentAcrossChunkBoundaries()
+    {
+        RunOnStaThread(() =>
+        {
+            var parsed = new List<string>();
+            var view = new MarkdownView(source =>
+            {
+                parsed.Add(source);
+                return Markdig.Markdown.Parse(source);
+            }) { Incremental = true, Markdown = "# Completed\n\nTail" };
+            view.Markdown += " text";
+            Assert.Equal("Tail text", parsed.Last());
+
+            const string response = """
+                # Version
+
+                Summary with **bold** and a list:
+
+                - Item one
+                - Item two
+
+                | Name | Type |
+                | --- | --- |
+                | Foo | Mod |
+                | Bar | API |
+
+                ```text
+                line 1
+
+                line 2
+                ```
+
+                Done
+                """;
+            var incremental = new MarkdownView { Incremental = true };
+            foreach (var c in response)
+                incremental.Markdown += c;
+            var expected = new MarkdownView { Markdown = response };
+            Assert.Equal(expected.RenderedElements.Select(ReadText), incremental.RenderedElements.Select(ReadText));
+        });
+    }
+
+    [Fact]
+    public void PipeTablesRenderAsAlignedGridWithoutRawPipes()
+    {
+        RunOnStaThread(() =>
+        {
+            var view = new MarkdownView
+            {
+                Markdown = """
+                    | 模组 | 理由 | 备注 |
+                    |------|:----:|-----:|
+                    | Sodium | 钠 - 核心渲染加速 | 性能基石 |
+                    | Lithium | 锂 - 服务器端优化 | 防卡顿 |
+                    """
+            };
+
+            var table = Assert.Single(view.RenderedElements);
+            var border = Assert.IsType<Border>(table);
+            var grid = Assert.IsType<Grid>(border.Child);
+            Assert.Equal(3, grid.ColumnDefinitions.Count);
+            Assert.Equal(3, grid.RowDefinitions.Count);
+            Assert.Equal(9, grid.Children.Count);
+            var text = ReadText(table);
+            Assert.Contains("Sodium", text, StringComparison.Ordinal);
+            Assert.Contains("性能基石", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("|", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("------", text, StringComparison.Ordinal);
+
+            var headerCell = Assert.IsType<Border>(grid.Children[0]);
+            var headerText = Assert.IsType<TextBlock>(Assert.IsType<StackPanel>(headerCell.Child).Children[0]);
+            Assert.Equal(FontWeights.SemiBold, headerText.FontWeight);
+            var reasonCell = Assert.IsType<Border>(grid.Children[4]);
+            var reasonText = Assert.IsType<TextBlock>(Assert.IsType<StackPanel>(reasonCell.Child).Children[0]);
+            Assert.Equal(TextAlignment.Center, reasonText.TextAlignment);
+            var noteCell = Assert.IsType<Border>(grid.Children[2]);
+            var noteText = Assert.IsType<TextBlock>(Assert.IsType<StackPanel>(noteCell.Child).Children[0]);
+            Assert.Equal(TextAlignment.Right, noteText.TextAlignment);
+        });
+    }
+
+    [Fact]
+    public void EmojiDecorationsAreStrippedAndListsUseReadableMarkers()
+    {
+        RunOnStaThread(() =>
+        {
+            var view = new MarkdownView
+            {
+                Markdown = """
+                    ## 📋 完整流程步骤
+
+                    ### 1️⃣ **查询基础版本**（`get_latest_versions`）
+
+                    - 获取稳定版 Fabric Loader 🚀
+                    """
+            };
+
+            var text = string.Concat(view.RenderedElements.Select(ReadText));
+            Assert.Contains("完整流程步骤", text, StringComparison.Ordinal);
+            Assert.Contains("1 查询基础版本", text, StringComparison.Ordinal);
+            Assert.Contains("获取稳定版 Fabric Loader", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("📋", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("🚀", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("\uFE0F", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("\u20E3", text, StringComparison.Ordinal);
+
+            var list = Assert.IsType<StackPanel>(view.RenderedElements[^1]);
+            var row = Assert.IsType<Grid>(Assert.Single(list.Children));
+            var marker = Assert.IsType<TextBlock>(row.Children[0]);
+            Assert.Equal("•", marker.Text);
+        });
+    }
+
+    [Fact]
+    public void TaskListsAndBareLinksRenderWithoutRawMarkup()
+    {
+        RunOnStaThread(() =>
+        {
+            var view = new MarkdownView
+            {
+                LinkCommand = new RecordingCommand(),
+                Markdown = "- [x] 已经检查\n- [ ] 还没有检查\n\n访问 https://example.com/docs 查看说明"
+            };
+
+            var text = string.Concat(view.RenderedElements.Select(ReadText));
+            Assert.Contains("[x] 已经检查", text, StringComparison.Ordinal);
+            Assert.Contains("[ ] 还没有检查", text, StringComparison.Ordinal);
+            var link = Assert.Single(FindInlines<Hyperlink>(view.RenderedElements));
+            Assert.Equal("https://example.com/docs", link.CommandParameter);
         });
     }
 

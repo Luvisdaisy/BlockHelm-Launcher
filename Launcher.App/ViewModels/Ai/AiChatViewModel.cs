@@ -29,6 +29,10 @@ public sealed partial class AiChatViewModel(
     private bool instanceChanged;
 
     public event Action? InstanceCatalogChanged;
+    public event Action? SettingsRequested;
+
+    [RelayCommand]
+    private void OpenSettings() => SettingsRequested?.Invoke();
 
     public AiConfigurationViewModel Configuration { get; } = configuration;
     [ObservableProperty]
@@ -60,7 +64,16 @@ public sealed partial class AiChatViewModel(
     [ObservableProperty]
     private string error = string.Empty;
 
-    public bool IsIdle => !IsBusy && !IsGenerating;
+    public bool IsIdle => !IsBusy && !IsGenerating && !IsHistoryDialogOpen;
+    public bool HasSession => session.Messages.Count > 0;
+    public string SessionUsage
+    {
+        get
+        {
+            var total = session.Messages.Sum(m => m.Usage?.Total ?? 0);
+            return total > 0 ? string.Format(Strings.Ai_SessionTokens, total) : string.Empty;
+        }
+    }
 
     public async Task InitializeAsync()
     {
@@ -115,9 +128,12 @@ public sealed partial class AiChatViewModel(
     private void Select(ChatSession selected)
     {
         session = selected;
-        Messages = new(selected.Messages.Select(message => new ChatMessageViewModel(message)));
+        Configuration.ResetSelection();
+        Messages = new(Arrange(selected.Messages));
         Prompt = Error = string.Empty;
         OnPropertyChanged(nameof(Title));
+        OnPropertyChanged(nameof(HasSession));
+        OnPropertyChanged(nameof(SessionUsage));
         OnPropertyChanged(nameof(ActiveSessionId));
     }
 
@@ -129,11 +145,11 @@ public sealed partial class AiChatViewModel(
     [RelayCommand(CanExecute = nameof(CanSend), IncludeCancelCommand = true)]
     private async Task SendAsync(CancellationToken cancellationToken)
     {
-        if (!CanSend() || Configuration.IsOpen)
+        if (!CanSend())
             return;
         if (Configuration.Current is not { } settings)
         {
-            Configuration.OpenCommand.Execute(null);
+            OpenSettings();
             return;
         }
 
@@ -156,23 +172,24 @@ public sealed partial class AiChatViewModel(
                 IsGenerating = CanStop = true;
                 break;
             case AgentEventKind.ToolExecutionStart when update.Message is { } toolMessage:
-                Messages.Add(new(toolMessage, loop.Decide));
+                Add(new(toolMessage, loop.Decide));
                 break;
-            case AgentEventKind.Reasoning:
-                Messages[^1].Parts[0].Status = Strings.Ai_Thinking;
+            case AgentEventKind.Reasoning when update.Message is { } ongoing:
+                if (Find(ongoing.Id) is { } thinking)
+                    thinking.Parts[0].Status = Strings.Ai_Thinking;
                 break;
             case AgentEventKind.MessageStart when update.Message is { } message:
                 Messages.Add(new(message));
                 break;
-            case AgentEventKind.MessageUpdate when update.Delta is { } delta:
-                Messages[^1].Parts[update.PartIndex].Append(delta);
+            case AgentEventKind.MessageUpdate when update.Message is { } streaming && update.Delta is { } delta:
+                Find(streaming.Id)?.Parts[update.PartIndex].Append(delta);
                 break;
             case AgentEventKind.ApprovalRequested:
             case AgentEventKind.ToolExecutionUpdate:
             case AgentEventKind.ToolExecutionEnd:
             case AgentEventKind.MessageEnd:
-                if (update.Message is { } snapshot && Messages[^1].Id == snapshot.Id)
-                    Messages[^1].Complete(snapshot);
+                if (update.Message is { } snapshot)
+                    Find(snapshot.Id)?.Complete(snapshot);
                 if (update.Kind == AgentEventKind.ToolExecutionEnd && update.Tool?.RequiresApproval == true
                     && (update.Tool.Stage == ToolStage.Completed || update.Message!.Parts.Any(p => p.Kind == ChatPartKind.Rollback)))
                     instanceChanged = true;
@@ -188,11 +205,56 @@ public sealed partial class AiChatViewModel(
 
                 if (update.Session is { } saved)
                     session = saved;
+                OnPropertyChanged(nameof(SessionUsage));
                 IsGenerating = false;
                 if (instanceChanged)
                     InstanceCatalogChanged?.Invoke();
                 break;
         }
+    }
+
+    private void Add(ChatMessageViewModel candidate)
+    {
+        if (BackfillAnchor(Messages, candidate) is { } anchor)
+        {
+            Messages.Insert(Messages.IndexOf(anchor), candidate);
+            return;
+        }
+        Messages.Add(candidate);
+    }
+
+    private ChatMessageViewModel? Find(Guid id) => Messages.FirstOrDefault(message => message.Id == id);
+
+    internal static IEnumerable<ChatMessageViewModel> Arrange(IEnumerable<ChatMessage> messages)
+    {
+        var display = new List<ChatMessageViewModel>();
+        foreach (var message in messages)
+        {
+            var item = new ChatMessageViewModel(message);
+            if (BackfillAnchor(display, item) is { } anchor)
+                display.Insert(display.IndexOf(anchor), item);
+            else
+                display.Add(item);
+        }
+        return display;
+    }
+
+    // Read-only tool cards stay ahead of the assistant text they belong to, so a turn
+    // never ends with tool calls rendered after its closing message. Approval cards keep
+    // their chronological position so the plan is visible before the user decides.
+    private static ChatMessageViewModel? BackfillAnchor(IList<ChatMessageViewModel> messages,
+        ChatMessageViewModel candidate)
+    {
+        if (!candidate.IsTool || candidate.RequiresApproval)
+            return null;
+        for (var index = messages.Count - 1; index >= 0; index--)
+        {
+            var message = messages[index];
+            if (!message.IsVisible)
+                continue;
+            return !message.IsUser && !message.IsTool && message.IsCompleted ? message : null;
+        }
+        return null;
     }
 
     private void ShowSession(ChatSession saved)
@@ -210,6 +272,8 @@ public sealed partial class AiChatViewModel(
         }
         OnPropertyChanged(nameof(ActiveSessionId));
         OnPropertyChanged(nameof(Title));
+        OnPropertyChanged(nameof(HasSession));
+        OnPropertyChanged(nameof(SessionUsage));
     }
 
     [RelayCommand]
@@ -228,7 +292,7 @@ public sealed partial class AiChatViewModel(
 
     private void ReportStorageError(Exception ex)
     {
-        logger.LogWarning("AI history read failed. Type={Type} Code={Code}", ex.GetType().Name, ex.HResult);
+        logger.LogWarning("AI history operation failed. Type={Type} Code={Code}", ex.GetType().Name, ex.HResult);
         Error = Strings.Ai_HistoryError;
     }
 }

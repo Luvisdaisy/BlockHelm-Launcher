@@ -24,6 +24,7 @@ public enum SettingsPageSection
     General,
     Download,
     Language,
+    Ai,
     LaunchMemory,
     Java,
     Theme,

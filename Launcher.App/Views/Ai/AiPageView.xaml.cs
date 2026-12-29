@@ -45,6 +45,7 @@ public partial class AiPageView : UserControl
         if (e.Property != ItemsControl.ItemsSourceProperty || e.TargetObject != MessageList)
             return;
 
+        JumpToBottom.Visibility = Visibility.Collapsed;
         followTail = true;
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
         {
@@ -58,27 +59,19 @@ public partial class AiPageView : UserControl
         if (e.OriginalSource is not ScrollViewer scroll || scroll.TemplatedParent != MessageList)
             return;
 
-        if (e.ExtentHeightChange == 0 && e.ViewportHeightChange == 0)
-            followTail = scroll.ScrollableHeight - scroll.VerticalOffset < 4;
+        var atEnd = scroll.ScrollableHeight - scroll.VerticalOffset < 4;
+        if (atEnd || (e.ExtentHeightChange == 0 && e.ViewportHeightChange == 0))
+            followTail = atEnd;
         else if (followTail)
             scroll.ScrollToEnd();
+        JumpToBottom.Visibility = followTail ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    private void ApiKeyBox_OnTargetUpdated(object sender, DataTransferEventArgs e)
+    private void JumpToBottom_OnClick(object sender, RoutedEventArgs e)
     {
-        if (e.Property == TagProperty)
-            ((PasswordBox)sender).Clear();
-    }
-
-    private void ApiKeyBox_OnPasswordChanged(object sender, RoutedEventArgs e)
-    {
-        if (sender is PasswordBox { DataContext: AiConfigurationViewModel settings } box)
-            settings.UpdateKey(box.Password);
-    }
-
-    private void ApiKeyBox_OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
-    {
-        if (e.NewValue is false)
-            ((PasswordBox)sender).Clear();
+        followTail = true;
+        JumpToBottom.Visibility = Visibility.Collapsed;
+        if (MessageList.Template?.FindName("PART_ScrollViewer", MessageList) is ScrollViewer scroll)
+            scroll.ScrollToEnd();
     }
 }

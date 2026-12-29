@@ -1,4 +1,4 @@
-/*
+﻿/*
  * BlockHelm Launcher
  * Copyright (C) 2026 Quan Zhou
  * SPDX-License-Identifier: GPL-3.0-only
@@ -30,6 +30,7 @@ public sealed partial class AgentLoop(
         logger.LogInformation("AI turn started. Session={SessionId} HistoryCount={Count}",
             session.Id, session.Messages.Count);
         var context = new AgentToolContext();
+        var disabledReplies = 0;
         publish(new(AgentEventKind.AgentStart));
         var error = ChatError.None;
         ChatMessage? final = null;
@@ -54,6 +55,20 @@ public sealed partial class AgentLoop(
                 {
                     error = ChatError.Unverified;
                     reply = reply with { Parts = [new(ChatPartKind.Text, ChatPartState.Error, "", error)] };
+                }
+                if ((context.Closed || context.Verified) && calls.Length > 0 && ++disabledReplies > 2)
+                {
+                    calls = [];
+                    error = ChatError.StepLimit;
+                    reply = reply with { Parts = [new(ChatPartKind.Text, ChatPartState.Error, reply.Parts[0].Text, error)] };
+                }
+                if (context.Verified && error != ChatError.None && error != ChatError.Stopped)
+                {
+                    // The installation is committed even if the provider fails to write a final answer.
+                    logger.LogWarning("AI summary unavailable after verification. Session={SessionId} Error={Error}", session.Id, error);
+                    error = ChatError.None;
+                    reply = reply with { Parts = [new(ChatPartKind.Verification, ChatPartState.Done,
+                        context.Created!.Name + Environment.NewLine + string.Join(Environment.NewLine, context.ExpectedFiles.Order()))] };
                 }
                 publish(new(AgentEventKind.MessageEnd, reply));
                 // Some models emit the plan as a complete text answer, then need a separate
@@ -82,6 +97,8 @@ public sealed partial class AgentLoop(
                     cancellationToken.ThrowIfCancellationRequested();
                     if (result.Parts[0].Error == ChatError.Audit)
                         throw new ChatException(ChatError.Audit);
+                    if (context.Verified)
+                        context.Rollback = null;
                 }
                 publish(new(AgentEventKind.TurnEnd));
                 if (step == MaximumSteps - 1)
@@ -133,31 +150,20 @@ public sealed partial class AgentLoop(
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var input = AgentPrompt.Build(session, context, registry.Definitions);
+            var budget = configuration.Provider == ChatProvider.Ollama
+                ? AgentPrompt.OllamaContextCharacters : AgentPrompt.ContextCharacters;
+            var input = AgentPrompt.Build(session, context, registry.Definitions, budget);
             reply = reply with { Parts = [reply.Parts[0] with { State = ChatPartState.Streaming }] };
-            await foreach (var delta in client.StreamAsync(configuration, input, cancellationToken).ConfigureAwait(false))
+            await ReadReplyAsync(input).ConfigureAwait(false);
+            if (calls.Count == 0 && context.Rollback is not null && !context.Verified && !context.Closed)
             {
+                // One chance to finish the approved work. Never derive a write request from prose.
                 cancellationToken.ThrowIfCancellationRequested();
-                if (delta.Reasoning && !thinking)
+                text.Clear();
+                await ReadReplyAsync(input with
                 {
-                    thinking = true;
-                    publish(new(AgentEventKind.Reasoning, reply));
-                }
-                if (delta.Call is { } call)
-                {
-                    if (context.Closed || context.Verified)
-                        throw new ChatException(ChatError.Rejected);
-                    var requiresApproval = registry.Tools.TryGetValue(call.Name, out var tool) && tool.RequiresApproval;
-                    calls.Add(new(ChatPartKind.ToolCall, ChatPartState.Done, "",
-                        Tool: call with { RequiresApproval = requiresApproval }));
-                }
-                if (delta.Text is not { Length: > 0 } chunk)
-                    continue;
-
-                text.Append(chunk);
-                // Hold unverified claims while writes are in progress.
-                if (context.Created is null || context.Verified || context.Closed)
-                    publish(new(AgentEventKind.MessageUpdate, reply, Delta: chunk));
+                    SystemPrompt = input.SystemPrompt + "\n安装尚未核验。现在只调用当前可用的工具，完成核验后再总结。"
+                }).ConfigureAwait(false);
             }
             cancellationToken.ThrowIfCancellationRequested();
             if (calls.Count == 0 && string.IsNullOrWhiteSpace(text.ToString()))
@@ -177,6 +183,34 @@ public sealed partial class AgentLoop(
             calls.Clear();
         var state = error == ChatError.None ? ChatPartState.Done : ChatPartState.Error;
         return reply with { Parts = [new(ChatPartKind.Text, state, text.ToString(), error), .. calls] };
+
+        async Task ReadReplyAsync(LlmRequest input)
+        {
+            await foreach (var delta in client.StreamAsync(configuration, input, cancellationToken).ConfigureAwait(false))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (delta.Usage is { } usage)
+                    reply = reply with { Usage = usage };
+                if (delta.Reasoning && !thinking)
+                {
+                    thinking = true;
+                    publish(new(AgentEventKind.Reasoning, reply));
+                }
+                if (delta.Call is { } call)
+                {
+                    var requiresApproval = registry.Tools.TryGetValue(call.Name, out var tool) && tool.RequiresApproval;
+                    calls.Add(new(ChatPartKind.ToolCall, ChatPartState.Done, "",
+                        Tool: call with { RequiresApproval = requiresApproval }));
+                }
+                if (delta.Text is not { Length: > 0 } chunk)
+                    continue;
+
+                text.Append(chunk);
+                // Hold unverified claims while writes are in progress.
+                if (context.Created is null || context.Verified || context.Closed)
+                    publish(new(AgentEventKind.MessageUpdate, reply, Delta: chunk));
+            }
+        }
     }
 
     private async Task<ChatSession> CommitAsync(ChatSession session, ChatMessage message)

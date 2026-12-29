@@ -1,4 +1,4 @@
-/*
+﻿/*
  * BlockHelm Launcher
  * Copyright (C) 2026 Quan Zhou
  * SPDX-License-Identifier: GPL-3.0-only
@@ -21,10 +21,24 @@ public partial class MarkdownView : UserControl
     private static readonly MarkdownPipeline Pipeline = new MarkdownPipelineBuilder()
         .UseEmphasisExtras()
         .UseCjkFriendlyEmphasis()
+        .UsePipeTables()
+        .UseTaskLists()
+        .UseAutoLinks()
         .DisableHtml()
         .Build();
 
     private readonly Func<string, MarkdownDocument> parser;
+    private int tailOffset;
+    private int tailIndex;
+
+    public static readonly DependencyProperty IncrementalProperty = DependencyProperty.Register(
+        nameof(Incremental), typeof(bool), typeof(MarkdownView), new PropertyMetadata(false, OnPresentationChanged));
+
+    public bool Incremental
+    {
+        get => (bool)GetValue(IncrementalProperty);
+        set => SetValue(IncrementalProperty, value);
+    }
 
     public static readonly DependencyProperty MarkdownProperty = DependencyProperty.Register(
         nameof(Markdown),
@@ -73,35 +87,57 @@ public partial class MarkdownView : UserControl
 
     internal IReadOnlyList<UIElement> RenderedElements => ContentPanel.Children.Cast<UIElement>().ToArray();
 
-    private static void OnPresentationChanged(DependencyObject dependencyObject, DependencyPropertyChangedEventArgs _)
+    private static void OnPresentationChanged(DependencyObject dependencyObject, DependencyPropertyChangedEventArgs e)
     {
-        ((MarkdownView)dependencyObject).RenderMarkdown();
+        var view = (MarkdownView)dependencyObject;
+        var append = view.Incremental && e.Property == MarkdownProperty
+            && e.OldValue is string { Length: > 0 } old && e.NewValue is string current
+            && current.StartsWith(old, StringComparison.Ordinal);
+        view.RenderMarkdown(append);
     }
 
-    private void RenderMarkdown()
+    private void RenderMarkdown(bool append)
     {
-        ContentPanel.Children.Clear();
+        if (!append)
+        {
+            tailIndex = tailOffset = 0;
+            ContentPanel.Children.Clear();
+        }
         if (string.IsNullOrWhiteSpace(Markdown))
             return;
 
-        var source = LimitMarkdown(Markdown, out var sourceTruncated);
+        // Keep the existing release-notes limit. Chat must show the full saved transcript.
+        var truncated = false;
+        var source = Incremental ? Markdown : LimitMarkdown(Markdown, out truncated);
         try
         {
-            var document = parser(source);
-            var result = MarkdownWpfRenderer.Render(document, LinkCommand, CopyCodeCommand);
-            foreach (var element in result.Elements)
-                ContentPanel.Children.Add(element);
-
-            if (sourceTruncated || result.IsTruncated)
-                ContentPanel.Children.Add(CreateTruncationNotice());
+            var tail = source[tailOffset..];
+            var document = parser(tail);
+            MarkdownWpfRenderer.Render(document, ContentPanel, tailIndex, LinkCommand, CopyCodeCommand);
+            if (Incremental && document.Count > 0 && ContentPanel.Children.Count - tailIndex == document.Count)
+            {
+                // Markdig spans can start after indentation. Preserve the entire line for reparsing.
+                var start = document[^1].Span.Start;
+                if (start > 0 && start <= tail.Length)
+                {
+                    var offset = tail.LastIndexOf('\n', start - 1) + 1;
+                    if (offset > 0)
+                    {
+                        tailOffset += offset;
+                        tailIndex = ContentPanel.Children.Count - 1;
+                    }
+                }
+            }
         }
         catch (Exception exception)
         {
             Log.Warning("Markdown rendering failed, falling back to plain text. Type={Type}", exception.GetType().Name);
+            tailIndex = tailOffset = 0;
+            ContentPanel.Children.Clear();
             ContentPanel.Children.Add(CreatePlainTextFallback(source));
-            if (sourceTruncated)
-                ContentPanel.Children.Add(CreateTruncationNotice());
         }
+        if (truncated)
+            ContentPanel.Children.Add(CreateTruncationNotice());
     }
 
     private static string LimitMarkdown(string markdown, out bool truncated)

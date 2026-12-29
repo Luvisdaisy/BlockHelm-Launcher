@@ -65,13 +65,15 @@ public sealed class AgentToolTests : TestTempDirectory
         Assert.False(last.TryGetProperty("tools", out _));
         var wire = last.GetProperty("messages").EnumerateArray().ToArray();
         Assert.Equal("system", wire[0].GetProperty("role").GetString());
-        for (var i = 0; i < tools.Length; i++)
+        var approved = tools.SkipWhile(m => m.Parts[0].Tool!.Name != "create_instance").ToArray();
+        Assert.DoesNotContain("sk-sensitive", last.GetRawText());
+        for (var i = 0; i < approved.Length; i++)
         {
             var call = wire[2 * i + 2].GetProperty("tool_calls")[0];
             var answer = wire[2 * i + 3];
             Assert.Equal("tool", answer.GetProperty("role").GetString());
             Assert.Equal(call.GetProperty("id").GetString(), answer.GetProperty("tool_call_id").GetString());
-            Assert.Equal(tools[i].Parts[0].Tool!.Arguments, call.GetProperty("function").GetProperty("arguments").GetString());
+            Assert.Equal(approved[i].Parts[0].Tool!.Arguments, call.GetProperty("function").GetProperty("arguments").GetString());
         }
         Assert.DoesNotContain("private-reasoning", last.GetRawText());
         Assert.DoesNotContain("private-reasoning", JsonSerializer.Serialize(saved));
@@ -80,6 +82,81 @@ public sealed class AgentToolTests : TestTempDirectory
         Assert.Contains("Alpha release-a", audit);
         Assert.Contains("\"decision\":\"session\"", audit);
         Assert.DoesNotContain("sk-sensitive", audit);
+    }
+
+    [Fact]
+    public async Task ReasoningOnlyAfterVerificationKeepsInstanceAndProvidesFileSummary()
+    {
+        Prepare();
+        foreach (var version in new[] { "a", "b" })
+            script.Call("install_mod", new { instanceName = "Fresh", versionId = version });
+        script.Call("get_instance_mods", new { instanceName = "Fresh" });
+        script.ReasoningOnly();
+        var saved = await RunAsync(_ => ApprovalDecision.Once);
+        Assert.Single(instances.CreatedInstances);
+        Assert.Equal(0, instances.DeleteCallCount);
+        var summary = Assert.Single(saved.Messages.Last().Parts);
+        Assert.Equal(ChatPartKind.Verification, summary.Kind);
+        Assert.Contains("automatic.jar", summary.Text);
+        Assert.Contains("b.jar", summary.Text);
+        Assert.Equal(ChatError.None, events.Last().Error);
+    }
+
+    [Fact]
+    public async Task BetaOnlyProjectAndRevisedPlanRecoverFromStaleVersionWithoutWritingIt()
+    {
+        catalog.BetaOnly = true;
+        Prepare(version: "obsolete");
+        script.Call("create_instance", new { instanceName = "Fresh", versionIds = new[] { "beta-a" } },
+            "Fresh: Minecraft official, Fabric stable, API basic. Alpha only (beta).");
+        script.Call("install_mod", new { instanceName = "Fresh", versionId = "b" });
+        script.Text("I am done before verification.");
+        script.Call("install_mod", new { instanceName = "Fresh", versionId = "beta-a" });
+        script.Call("get_instance_mods", new { instanceName = "Fresh" });
+        await RunAsync(_ => ApprovalDecision.Once);
+
+        var install = script.Requests.First(r => r.TryGetProperty("tools", out var tools)
+            && tools.GetArrayLength() == 1 && tools[0].GetProperty("function").GetProperty("name").GetString() == "install_mod");
+        Assert.DoesNotContain("obsolete", install.GetRawText());
+        var fields = install.GetProperty("tools")[0].GetProperty("function").GetProperty("parameters").GetProperty("properties");
+        Assert.Equal("Fresh", Assert.Single(fields.GetProperty("instanceName").GetProperty("enum").EnumerateArray()).GetString());
+        Assert.Equal("beta-a", Assert.Single(fields.GetProperty("versionId").GetProperty("enum").EnumerateArray()).GetString());
+        var stale = Results.Single(r => r.ErrorCode == "version_not_in_approved_plan");
+        Assert.Contains("\"pending\":[\"beta-a\"]", stale.Result);
+        Assert.Equal(2, Approvals.Count());
+        Assert.Equal("beta-a", Assert.Single(catalog.Installed));
+        Assert.Contains("\"verified\":true", Results.Last().Result);
+        Assert.Equal(0, instances.DeleteCallCount);
+    }
+
+    [Fact]
+    public async Task DisabledToolReturnsResultAndNextTurnRetainsFailedPlanWithoutOrphanCalls()
+    {
+        Prepare();
+        catalog.Fail = true;
+        instances.DeleteHandler = (_, _) => Task.FromResult(false);
+        script.Call("install_mod", new { instanceName = "Fresh", versionId = "a" });
+        script.Call("list_instances", new { }, "Installation stopped.");
+        script.Text("Fresh needs manual review.");
+        var failed = await RunAsync(_ => ApprovalDecision.Once);
+        Assert.Equal("tools_disabled", Results.Last().ErrorCode);
+        Assert.Contains("tools_disabled", script.Requests.Last().GetRawText());
+        Assert.Equal("Fresh needs manual review.", failed.Messages.Last().Parts[0].Text);
+        Assert.Contains("delete_returned_false", Audit);
+        Assert.Equal(1, instances.DeleteCallCount);
+
+        script.ReasoningOnly();
+        var retry = await RunAsync(_ => throw new InvalidOperationException(), history: failed);
+        Assert.Equal(ChatError.ReasoningOnly, events.Last().Error);
+        await RunAsync(_ => throw new InvalidOperationException(), history: retry);
+        var messages = script.Requests.Last().GetProperty("messages").GetRawText();
+        Assert.Contains("make a client", messages);
+        Assert.Contains("Alpha release-a", messages);
+        Assert.Contains("RollbackFailed", messages);
+        Assert.Contains("manualActionRequired", messages);
+        Assert.Contains("ReasoningOnly", messages);
+        Assert.DoesNotContain("tool_calls", messages);
+        Assert.DoesNotContain("private-reasoning", messages);
     }
 
     [Theory]
@@ -110,6 +187,8 @@ public sealed class AgentToolTests : TestTempDirectory
     [InlineData("download-failed")]
     [InlineData("unverified")]
     [InlineData("changed")]
+    [InlineData("delete-throws")]
+    [InlineData("reject-install")]
     [InlineData("outside-plan")]
     public async Task RollbackIsLimitedToTheUnchangedInstanceFromThisRun(string scenario)
     {
@@ -119,6 +198,11 @@ public sealed class AgentToolTests : TestTempDirectory
         if (scenario != "unverified")
             script.Call("install_mod", new { instanceName = "Fresh", versionId = scenario == "outside-plan" ? "x" : "a" });
         catalog.Fail = scenario == "download-failed";
+        if (scenario == "delete-throws")
+        {
+            catalog.Fail = true;
+            instances.DeleteHandler = (_, _) => throw new IOException("secret-failure");
+        }
         var saved = await RunAsync(e =>
         {
             if (e.Tool!.Name == "install_mod")
@@ -128,6 +212,8 @@ public sealed class AgentToolTests : TestTempDirectory
                     {
                         Name = "Fresh", InstanceDirectory = instances.CreatedInstances[1].InstanceDirectory
                     };
+                if (scenario == "reject-install")
+                    return ApprovalDecision.Rejected;
                 if (scenario == "interrupted")
                     return ApprovalDecision.Cancelled;
             }
@@ -137,16 +223,24 @@ public sealed class AgentToolTests : TestTempDirectory
         Assert.Same(original, instances.CreatedInstances[0]);
         Assert.Empty(catalog.Installed);
         var rollback = Assert.Single(saved.Messages.SelectMany(m => m.Parts).Where(p => p.Kind == ChatPartKind.Rollback));
-        Assert.Equal(scenario == "changed" ? ChatError.RollbackFailed : ChatError.RolledBack, rollback.Error);
+        var failed = scenario is "changed" or "delete-throws";
+        Assert.Equal(failed ? ChatError.RollbackFailed : ChatError.RolledBack, rollback.Error);
         Assert.Equal(scenario == "changed" ? 0 : 1, instances.DeleteCallCount);
         var rollbackLine = Audit.Split('\n').Single(line => line.Contains("\"toolName\":\"rollback\""));
-        Assert.Contains(scenario == "changed" ? "\"status\":\"failed\"" : "\"status\":\"completed\"", rollbackLine);
-        Assert.Contains(scenario == "changed" ? "\"errorCode\":\"rollback_failed\"" : "\"errorCode\":null", rollbackLine);
-        Assert.Contains(scenario == "changed" ? "\"removed\":false" : "\"removed\":true", rollbackLine);
+        Assert.Contains(failed ? "\"status\":\"failed\"" : "\"status\":\"completed\"", rollbackLine);
+        Assert.Contains(failed ? "\"errorCode\":\"rollback_failed\"" : "\"errorCode\":null", rollbackLine);
+        Assert.Contains(failed ? "\"removed\":false" : "\"removed\":true", rollbackLine);
         Assert.Contains("\"decision\":\"automatic\"", rollbackLine);
         Assert.DoesNotContain("secret-failure", Audit);
         if (scenario == "download-failed")
             Assert.Contains("automatic.jar", Audit);
+        if (scenario == "reject-install")
+        {
+            Assert.Equal(ToolStage.Rejected, Results.Last().Stage);
+            Assert.Contains("\"instanceRemoved\":true", Results.Last().Result);
+            Assert.False(script.Requests.Last().TryGetProperty("tools", out _));
+            Assert.Contains("\"decision\":\"rejected\"", Audit);
+        }
         if (scenario == "outside-plan")
             Assert.Single(Approvals);
     }
@@ -154,8 +248,8 @@ public sealed class AgentToolTests : TestTempDirectory
     [Theory]
     [InlineData("I will look for mods", "a", "present_visible_plan_first")]
     [InlineData("Fresh: Minecraft official, Fabric stable, API basic. Alpha only.", "a", "present_visible_plan_first")]
-    [InlineData(Plan, "beta", "unknown_or_unstable_version")]
-    [InlineData(Plan, "invented", "unknown_or_unstable_version")]
+    [InlineData(Plan, "alpha-a", "unknown_version")]
+    [InlineData(Plan, "invented", "unknown_version")]
     public async Task NoApprovalForUntrustedPreflight(string plan, string version, string reason)
     {
         Prepare(plan, version);
@@ -175,6 +269,7 @@ public sealed class AgentToolTests : TestTempDirectory
         Assert.Equal("create_instance", Assert.Single(request.GetProperty("tools").EnumerateArray())
             .GetProperty("function").GetProperty("name").GetString());
         Assert.Equal("tool", request.GetProperty("messages").EnumerateArray().Last().GetProperty("role").GetString());
+        Assert.DoesNotContain("present_visible_plan_first", request.GetRawText());
         Assert.Equal(0, instances.CreateCallCount);
     }
 
@@ -188,6 +283,32 @@ public sealed class AgentToolTests : TestTempDirectory
         Assert.Equal(ChatError.Audit, events.Last().Error);
     }
 
+    [Fact]
+    public async Task AuditFailureAfterCreationRollsBackAndStopsBeforeNextTool()
+    {
+        Prepare();
+        script.Call("install_mod", new { instanceName = "Fresh", versionId = "a" });
+        var saved = await RunAsync(_ => ApprovalDecision.Once, new FailedWriteAudit(afterExecution: true));
+        Assert.Equal(ChatError.Audit, events.Last().Error);
+        Assert.Empty(instances.CreatedInstances);
+        Assert.Equal(1, instances.DeleteCallCount);
+        Assert.Empty(catalog.Installed);
+        Assert.Equal("create_instance", Results.Last().Name);
+        Assert.Contains(saved.Messages.Last().Parts, part => part.Error == ChatError.RolledBack);
+    }
+
+    [Fact]
+    public async Task RepeatedReadOnlyCallsStopAtTheStepLimit()
+    {
+        for (var i = 0; i <= AgentLoop.MaximumSteps; i++)
+            script.Call("list_instances", new { });
+        var saved = await RunAsync(_ => throw new InvalidOperationException());
+        Assert.Equal(ChatError.StepLimit, events.Last().Error);
+        Assert.Equal(AgentLoop.MaximumSteps, saved.Messages.Count(m => m.Role == ChatRole.Tool));
+        Assert.Equal(ChatRole.Tool, saved.Messages.Last().Role);
+        Assert.Empty(Approvals);
+    }
+
     private void Prepare(string plan = Plan, string version = "a", bool separatePlan = false)
     {
         script.Call("get_latest_versions", new { });
@@ -198,12 +319,16 @@ public sealed class AgentToolTests : TestTempDirectory
             script.Call("get_mod_versions", new { projectId = project });
         }
         if (separatePlan)
+        {
+            script.Call("create_instance", new { instanceName = "Fresh", versionIds = new[] { version, "b" } });
             script.Text(plan);
+        }
         script.Call("create_instance", new { instanceName = "Fresh", versionIds = new[] { version, "b" } },
             separatePlan ? "" : plan);
     }
 
-    private async Task<ChatSession> RunAsync(Func<AgentEvent, ApprovalDecision> decide, IAgentAuditLogger? audit = null)
+    private async Task<ChatSession> RunAsync(Func<AgentEvent, ApprovalDecision> decide, IAgentAuditLogger? audit = null,
+        ChatSession? history = null)
     {
         var settings = new TestSettingsService(new());
         var loader = new FakeLoaderProvider { Kind = LoaderKind.Fabric, LoaderVersions = [new("preview", false), new("stable")] };
@@ -214,13 +339,13 @@ public sealed class AgentToolTests : TestTempDirectory
             new InstanceModsTool(instances, settings, catalog), new CreateInstanceTool(instances, settings, catalog),
             new InstallModTool(instances, settings, catalog, catalog, catalog)
         ]);
-        using var client = new OpenAiStreamingClient(http, new(Paths, NullLogger<DpapiChatConfigurationStore>.Instance),
+        using var client = new OpenAiStreamingClient(http, new DpapiChatConfigurationStore(Paths, NullLogger<DpapiChatConfigurationStore>.Instance),
             NullLogger<OpenAiStreamingClient>.Instance);
         var loop = new AgentLoop(client, History, registry, audit ?? new JsonlAgentAuditLogger(Paths, "test"),
             NullLogger<AgentLoop>.Instance);
         using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var session = ChatSession.Create();
-        await loop.RunAsync(session, new("http://localhost:11434/v1", "model", false), "make a client", e =>
+        var session = history ?? ChatSession.Create();
+        await loop.RunAsync(session, new("http://localhost:11434/v1", "model", false), history is null ? "make a client" : "继续", e =>
         {
             events.Add(e);
             if (e.Kind != AgentEventKind.ApprovalRequested)
@@ -235,9 +360,11 @@ public sealed class AgentToolTests : TestTempDirectory
         return await History.LoadAsync(session.Id);
     }
 
-    private sealed class FailedWriteAudit : IAgentAuditLogger
+    private sealed class FailedWriteAudit(bool afterExecution = false) : IAgentAuditLogger
     {
-        public Task AppendAsync(AgentAuditEntry entry) => entry.Risk == "write" ? throw new IOException() : Task.CompletedTask;
+        public Task AppendAsync(AgentAuditEntry entry) =>
+            entry.ToolName == "create_instance" && (entry.Status == ToolStage.Completed) == afterExecution
+                ? throw new IOException() : Task.CompletedTask;
     }
 
     private sealed class Script : HttpMessageHandler
@@ -249,6 +376,7 @@ public sealed class AgentToolTests : TestTempDirectory
             "data: " + JsonSerializer.Serialize(new { choices = new[] { new { delta, finish_reason } } }) + "\n\n";
 
         public void Text(string content) => responses.Enqueue(Chunk(new { content }, "stop"));
+        public void ReasoningOnly() => responses.Enqueue(Chunk(new { reasoning_content = "private-reasoning" }, "stop"));
 
         public void Call(string name, object args, string text = "")
         {
@@ -273,6 +401,7 @@ public sealed class AgentToolTests : TestTempDirectory
     private sealed class Catalog : IResourceCatalogService, IResourceDependencyPlanningService, IModService, IGameVersionService
     {
         public bool Fail { get; set; }
+        public bool BetaOnly { get; set; }
         public List<string> Installed { get; } = [];
         private readonly List<LocalMod> mods = [new() { FileName = "library.jar", IsEnabled = true }];
 
@@ -300,7 +429,10 @@ public sealed class AgentToolTests : TestTempDirectory
             };
             return Task.FromResult(new ResourceProjectVersionsResult
             {
-                Versions = [Version("beta", "beta"), Version(request.ProjectId, "release")]
+                Versions = BetaOnly && request.ProjectId == "a"
+                    ? [Version("beta-a", "beta")]
+                    : [Version(request.ProjectId, "release"), Version("beta-" + request.ProjectId, "beta"),
+                        Version("alpha-" + request.ProjectId, "alpha")]
             });
         }
 

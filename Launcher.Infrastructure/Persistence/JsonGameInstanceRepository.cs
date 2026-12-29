@@ -329,11 +329,16 @@ public sealed class JsonGameInstanceRepository : IGameInstanceRepository
             var sourceDirectory = directoryManager.GetVersionDirectory(minecraftDirectory, versionName);
             if (!MinecraftDirectoryPath.Equals(sourceDirectory, expectedInstanceDirectory))
                 throw new GameInstanceMutationConflictException(expectedInstanceDirectory, versionName);
-            if (expectedInstance is not null && InstanceSettingsFingerprint.IsObserved(expectedInstance))
-                InstanceSettingsFingerprint.EnsureCurrent(expectedInstance);
+            void ValidateSource()
+            {
+                if (expectedInstance is not null && InstanceSettingsFingerprint.IsObserved(expectedInstance))
+                    InstanceSettingsFingerprint.EnsureCurrent(expectedInstance);
+            }
+            ValidateSource();
             return await deletionManager.StageAsync(
                     minecraftDirectory,
                     versionName,
+                    ValidateSource,
                     cancellationToken)
                 .ConfigureAwait(false);
         }

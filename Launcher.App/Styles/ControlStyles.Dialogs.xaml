@@ -30,7 +30,7 @@
     <Style x:Key="DialogOverlayStyle" TargetType="Grid">
         <Setter Property="Grid.ColumnSpan" Value="2" />
         <Setter Property="Grid.RowSpan" Value="2" />
-        <Setter Property="Background" Value="{DynamicResource Brush.99000000}" />
+        <Setter Property="Background" Value="{DynamicResource Brush.Surface.DialogOverlay}" />
         <Setter Property="Opacity" Value="0" />
         <Setter Property="Visibility" Value="Collapsed" />
         <Setter Property="shell:WindowChrome.IsHitTestVisibleInChrome" Value="True" />

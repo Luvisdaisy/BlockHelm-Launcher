@@ -18,8 +18,6 @@ namespace Launcher.Infrastructure.Persistence;
 internal sealed class VersionDeletionManager
 {
     private const int MaxStageAttempts = 3;
-    private const int MaxMoveAttempts = 5;
-    private static readonly TimeSpan MoveRetryDelay = TimeSpan.FromMilliseconds(150);
     private readonly VersionDirectoryManager directoryManager;
     private readonly ILogger logger;
     private readonly Func<Guid> guidFactory;
@@ -49,6 +47,7 @@ internal sealed class VersionDeletionManager
     public async Task<string> StageAsync(
         string minecraftDirectory,
         string versionName,
+        Action validateSource,
         CancellationToken cancellationToken)
     {
         var sourceDirectory = directoryManager.GetVersionDirectory(minecraftDirectory, versionName);
@@ -61,7 +60,8 @@ internal sealed class VersionDeletionManager
             sourceDirectory,
             versionsDirectory,
             markerPath,
-            versionName);
+            versionName,
+            validateSource);
         for (var attempt = 1; attempt <= MaxStageAttempts; attempt++)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -141,33 +141,14 @@ internal sealed class VersionDeletionManager
             cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task MoveToStagedDirectoryAsync(
+    private Task MoveToStagedDirectoryAsync(
         StageContext context,
         string stagedDirectory,
         CancellationToken cancellationToken)
     {
         beforeMove?.Invoke(context.SourceDirectory, stagedDirectory);
-        for (var attempt = 1; ; attempt++)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            try
-            {
-                moveDirectory(context.SourceDirectory, stagedDirectory);
-                return;
-            }
-            catch (Exception exception) when (
-                attempt < MaxMoveAttempts
-                && exception is IOException or UnauthorizedAccessException
-                && !PathExists(stagedDirectory))
-            {
-                logger.LogWarning(
-                    exception,
-                    "Version deletion staging move will be retried. Attempt={Attempt} MaxAttempts={MaxAttempts}",
-                    attempt,
-                    MaxMoveAttempts);
-                await Task.Delay(MoveRetryDelay, cancellationToken).ConfigureAwait(false);
-            }
-        }
+        return InstanceDirectoryMove.MoveAsync(context.SourceDirectory, stagedDirectory,
+            context.ValidateSource, moveDirectory, logger, cancellationToken);
     }
 
     private static string GetStagedDirectory(StageContext context, string transactionId)
@@ -430,5 +411,6 @@ internal sealed class VersionDeletionManager
         string SourceDirectory,
         string VersionsDirectory,
         string MarkerPath,
-        string VersionName);
+        string VersionName,
+        Action ValidateSource);
 }

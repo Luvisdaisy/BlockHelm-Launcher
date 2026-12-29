@@ -1,4 +1,4 @@
-<!--
+﻿<!--
   BlockHelm Launcher
   Copyright (C) 2026 Quan Zhou
   SPDX-License-Identifier: GPL-3.0-only
@@ -13,6 +13,13 @@
              Focusable="False">
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="VisibleWhenTrue" />
+        <Style x:Key="PageInteraction" TargetType="FrameworkElement">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsHistoryDialogOpen}" Value="True">
+                    <Setter Property="IsEnabled" Value="False" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
         <Style x:Key="Hint" TargetType="TextBlock">
             <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Secondary}" />
             <Setter Property="TextWrapping" Value="Wrap" />
@@ -83,7 +90,7 @@
         <DataTemplate DataType="{x:Type vm:ChatPartViewModel}">
             <StackPanel>
                 <ContentPresenter Content="{Binding ToolCard}" />
-                <controls:MarkdownView Markdown="{Binding Text}"
+                <controls:MarkdownView Incremental="True" Markdown="{Binding Text}"
                                        CopyCodeCommand="{Binding DataContext.CopyCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" />
                 <TextBlock Text="{Binding Status}" Style="{StaticResource Hint}" />
                 <Button HorizontalAlignment="Left" ToolTip="{x:Static res:Strings.Ai_Copy}"
@@ -118,6 +125,7 @@
                                    Foreground="{DynamicResource Brush.Text.Primary}" />
                     </StackPanel>
                     <ItemsControl ItemsSource="{Binding Parts}" />
+                    <TextBlock Style="{StaticResource Hint}" Text="{Binding Usage}" />
                 </StackPanel>
             </Border>
             <DataTemplate.Triggers>
@@ -126,11 +134,10 @@
                     <Setter TargetName="Bubble" Property="Padding" Value="0" />
                 </DataTrigger>
                 <DataTrigger Binding="{Binding IsUser}" Value="True">
+                    <Setter TargetName="Author" Property="Visibility" Value="Collapsed" />
                     <Setter TargetName="Bubble" Property="Background" Value="{DynamicResource Brush.Accent.Selection}" />
                     <Setter TargetName="Bubble" Property="HorizontalAlignment" Value="Right" />
                     <Setter TargetName="Bubble" Property="Margin" Value="40,10,12,5" />
-                    <Setter TargetName="AuthorIcon" Property="IconKey" Value="main_menu_account" />
-                    <Setter TargetName="AuthorIcon" Property="Foreground" Value="{DynamicResource Brush.Text.Secondary}" />
                 </DataTrigger>
             </DataTemplate.Triggers>
         </DataTemplate>
@@ -142,56 +149,86 @@
             <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
         <controls:SecondaryMenuFrame Title="{x:Static res:Strings.Page_Ai}" UseInternalScrollViewer="False"
-                                     IsEnabled="{Binding Configuration.IsClosed}">
+                                     Style="{StaticResource PageInteraction}">
             <controls:SecondaryMenuFrame.MenuContent>
-                <ListBox ItemsSource="{Binding Sessions}" SelectedValue="{Binding ActiveSessionId, Mode=OneWay}"
-                         SelectedValuePath="Id" IsEnabled="{Binding IsIdle}"
-                         Style="{StaticResource SecondaryMenuVirtualizedListBoxStyle}"
-                         ItemContainerStyle="{StaticResource ListPageVirtualizedListBoxItemStyle}"
-                         VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
-                    <ListBox.ItemTemplate>
-                        <DataTemplate>
-                            <controls:SecondaryMenuOptionButton Text="{Binding Title}" ToolTip="{Binding Title}"
-                                IconMode="Svg" IconKey="setting_page/message"
-                                IsSelected="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"
-                                Command="{Binding DataContext.OpenSessionCommand, RelativeSource={RelativeSource AncestorType=ListBox}}"
-                                CommandParameter="{Binding}" />
-                        </DataTemplate>
-                    </ListBox.ItemTemplate>
-                </ListBox>
+                <DockPanel>
+                    <Border DockPanel.Dock="Top" Style="{StaticResource SecondaryMenuHeaderSpacerStyle}" />
+                    <ListBox ItemsSource="{Binding Sessions}" SelectedValue="{Binding ActiveSessionId, Mode=OneWay}"
+                             SelectedValuePath="Id" IsEnabled="{Binding IsIdle}"
+                             Style="{StaticResource SecondaryMenuVirtualizedListBoxStyle}"
+                             ItemContainerStyle="{StaticResource ListPageVirtualizedListBoxItemStyle}"
+                             VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <controls:SecondaryMenuOptionButton Text="{Binding Title}" ToolTip="{Binding Title}"
+                                    IconMode="Svg" IconKey="setting_page/message"
+                                    IsSelected="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"
+                                    Command="{Binding DataContext.OpenSessionCommand, RelativeSource={RelativeSource AncestorType=ListBox}}"
+                                    CommandParameter="{Binding}" />
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
             </controls:SecondaryMenuFrame.MenuContent>
             <controls:SecondaryMenuFrame.FooterContent>
-                <Button Margin="14,4,14,22" Style="{StaticResource LauncherDialogButtonStyle}"
-                        Command="{Binding NewChatCommand}" IsEnabled="{Binding IsIdle}">
-                    <StackPanel Orientation="Horizontal">
-                        <controls:SvgIcon IconKey="general/general_edit" Style="{StaticResource ButtonIcon}" />
-                        <TextBlock Margin="8,0,0,0" Text="{x:Static res:Strings.Ai_NewChat}" />
-                    </StackPanel>
-                </Button>
+                <StackPanel IsEnabled="{Binding IsIdle}">
+                    <Button Margin="14,4,14,4" Content="{x:Static res:Strings.Ai_Clear}"
+                            Style="{StaticResource LauncherDialogButtonStyle}" Command="{Binding ManageHistoryCommand}"
+                            CommandParameter="{x:Static vm:HistoryAction.Clear}" />
+                    <Button Margin="14,4,14,22" Style="{StaticResource LauncherDialogButtonStyle}"
+                            Command="{Binding NewChatCommand}">
+                        <StackPanel Orientation="Horizontal">
+                            <controls:SvgIcon IconKey="general/general_edit" Style="{StaticResource ButtonIcon}" />
+                            <TextBlock Margin="8,0,0,0" Text="{x:Static res:Strings.Ai_NewChat}" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
             </controls:SecondaryMenuFrame.FooterContent>
         </controls:SecondaryMenuFrame>
 
         <Grid Grid.Column="1" Margin="22,50,22,18" MaxWidth="{StaticResource DetailPageContentMaxWidth}"
-              IsEnabled="{Binding Configuration.IsClosed}">
+              Style="{StaticResource PageInteraction}">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
-            <DockPanel Margin="0,0,0,12">
-                <Button DockPanel.Dock="Right" Margin="12,0,0,0" Padding="12,0"
-                        ToolTip="{x:Static res:Strings.Ai_Settings}" Style="{StaticResource LauncherDialogButtonStyle}"
-                        Command="{Binding Configuration.OpenCommand}" IsEnabled="{Binding IsIdle}">
-                    <StackPanel Orientation="Horizontal">
-                        <controls:SvgIcon IconKey="main_menu_setting" Style="{StaticResource ButtonIcon}" />
-                        <TextBlock Text="{Binding Configuration.ModelLabel}" Margin="8,0,0,0"
-                                   MaxWidth="170" TextTrimming="CharacterEllipsis" />
-                    </StackPanel>
-                </Button>
-                <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
-                           FontWeight="SemiBold" FontSize="19" Foreground="{DynamicResource Brush.Text.Primary}" />
-            </DockPanel>
+            <StackPanel Margin="0,0,0,8">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Margin="8,0,0,0" Style="{StaticResource LauncherDialogButtonStyle}"
+                            Command="{Binding OpenSettingsCommand}" ToolTip="{x:Static res:Strings.Ai_Settings}">
+                        <StackPanel Orientation="Horizontal">
+                            <controls:SvgIcon IconKey="main_menu_setting" Style="{StaticResource ButtonIcon}" />
+                            <TextBlock Margin="8,0,0,0" Text="{x:Static res:Strings.Ai_Setup}"
+                                       Visibility="{Binding Configuration.NeedsSetup, Converter={StaticResource VisibleWhenTrue}}" />
+                        </StackPanel>
+                    </Button>
+                    <controls:AnimatedComboBox DockPanel.Dock="Right" Width="212" IsEnabled="{Binding IsIdle}"
+                                               Style="{StaticResource LauncherComboBoxStyle}"
+                                               ItemsSource="{Binding Configuration.Models}"
+                                               SelectedItem="{Binding Configuration.SelectedModel, Mode=TwoWay}"
+                                               Visibility="{Binding Configuration.HasModels, Converter={StaticResource VisibleWhenTrue}}" />
+                    <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                               FontWeight="SemiBold" FontSize="19" Foreground="{DynamicResource Brush.Text.Primary}" />
+                </DockPanel>
+                <TextBlock Text="{Binding Configuration.Error}" Style="{StaticResource Hint}" />
+                <WrapPanel Margin="0,6,0,0" IsEnabled="{Binding IsIdle}"
+                           Visibility="{Binding HasSession, Converter={StaticResource VisibleWhenTrue}}">
+                    <WrapPanel.Resources>
+                        <Style TargetType="Button" BasedOn="{StaticResource LauncherDialogButtonStyle}">
+                            <Setter Property="Height" Value="28" />
+                            <Setter Property="Padding" Value="10,0" />
+                            <Setter Property="Margin" Value="0,0,6,0" />
+                        </Style>
+                    </WrapPanel.Resources>
+                    <Button Content="{x:Static res:Strings.Ai_Rename}" Command="{Binding ManageHistoryCommand}"
+                            CommandParameter="{x:Static vm:HistoryAction.Rename}" />
+                    <Button Content="{x:Static res:Strings.Ai_Delete}" Command="{Binding ManageHistoryCommand}"
+                            CommandParameter="{x:Static vm:HistoryAction.Delete}" />
+                    <TextBlock Text="{Binding SessionUsage}" Style="{StaticResource Hint}" VerticalAlignment="Center" />
+                </WrapPanel>
+            </StackPanel>
 
             <ListBox x:Name="MessageList" Grid.Row="1"
                      ItemsSource="{Binding Messages, NotifyOnTargetUpdated=True}"
@@ -206,9 +243,13 @@
                     </ItemsPanelTemplate>
                 </ListBox.ItemsPanel>
             </ListBox>
-            <StackPanel Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="390">
-                <StackPanel.Style>
-                    <Style TargetType="StackPanel">
+            <Button x:Name="JumpToBottom" Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Bottom"
+                    Style="{StaticResource LauncherDialogButtonStyle}" Content="{x:Static res:Strings.Ai_Bottom}"
+                    Visibility="Collapsed" Margin="0,0,0,8" Click="JumpToBottom_OnClick" />
+            <ScrollViewer Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="420"
+                          VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <ScrollViewer.Style>
+                    <Style TargetType="ScrollViewer" BasedOn="{StaticResource MainContentScrollViewerStyle}">
                         <Setter Property="Visibility" Value="Collapsed" />
                         <Style.Triggers>
                             <DataTrigger Binding="{Binding Messages.Count}" Value="0">
@@ -216,17 +257,20 @@
                             </DataTrigger>
                         </Style.Triggers>
                     </Style>
-                </StackPanel.Style>
-                <controls:SvgIcon IconKey="main_menu_ai" Width="42" Height="42"
-                                  Foreground="{DynamicResource LauncherAccentBrush}" />
-                <TextBlock Text="{x:Static res:Strings.Ai_Welcome}" Margin="0,12,0,16" HorizontalAlignment="Center"
-                           Style="{StaticResource DialogTitleTextStyle}" />
-                <Button Style="{StaticResource Suggestion}" Content="{x:Static res:Strings.Ai_SuggestMods}" />
-                <Button Style="{StaticResource Suggestion}" Content="{x:Static res:Strings.Ai_SuggestMemory}" />
-                <Button Style="{StaticResource Suggestion}" Content="{x:Static res:Strings.Ai_SuggestWorld}" />
-                <TextBlock Style="{StaticResource Hint}" Text="{x:Static res:Strings.Ai_Scope}"
-                           TextAlignment="Center" Margin="8,14,8,0" />
-            </StackPanel>
+                </ScrollViewer.Style>
+                <StackPanel>
+                    <controls:SvgIcon IconKey="main_menu_ai" Width="42" Height="42"
+                                      Foreground="{DynamicResource LauncherAccentBrush}" />
+                    <TextBlock Text="{x:Static res:Strings.Ai_Welcome}" Margin="0,12,0,16" HorizontalAlignment="Center"
+                               Style="{StaticResource DialogTitleTextStyle}" />
+                    <Button Style="{StaticResource Suggestion}" Content="{x:Static res:Strings.Ai_SuggestMods}" />
+                    <Button Style="{StaticResource Suggestion}" Content="{x:Static res:Strings.Ai_SuggestPlan}" />
+                    <Button Style="{StaticResource Suggestion}" Content="{x:Static res:Strings.Ai_SuggestMemory}" />
+                    <Button Style="{StaticResource Suggestion}" Content="{x:Static res:Strings.Ai_SuggestWorld}" />
+                    <TextBlock Style="{StaticResource Hint}" Text="{x:Static res:Strings.Ai_Scope}"
+                               TextAlignment="Center" Margin="8,14,8,0" />
+                </StackPanel>
+            </ScrollViewer>
             <TextBlock Grid.Row="2" Text="{Binding Error}" Style="{StaticResource Hint}" Margin="0,6"
                        Foreground="{DynamicResource Brush.Text.Warning}" />
 
@@ -259,66 +303,20 @@
             </StackPanel>
         </Grid>
 
-        <controls:DialogHost Grid.ColumnSpan="2" DialogWidth="478"
-                             DataContext="{Binding Configuration}" IsOpen="{Binding IsOpen}">
-            <Grid Style="{StaticResource DialogContentGridStyle}" KeyboardNavigation.TabNavigation="Cycle">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="*" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
-                <TextBlock Text="{x:Static res:Strings.Ai_Settings}" Style="{StaticResource DialogTitleTextStyle}" />
-                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                              Margin="0,14,0,12" Style="{StaticResource MainContentScrollViewerStyle}">
-                    <StackPanel IsEnabled="{Binding CanEdit}">
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
-                            <Button Style="{StaticResource LauncherDialogButtonStyle}" Content="{x:Static res:Strings.Ai_ProviderLocal}"
-                                    Command="{Binding SelectProviderCommand}" CommandParameter="{x:Static vm:AiConfigurationViewModel.OllamaUrl}" />
-                            <Button Style="{StaticResource LauncherDialogButtonStyle}" Content="{x:Static res:Strings.Ai_ProviderOpenAi}"
-                                    Margin="{StaticResource DialogTrailingButtonMargin}" Command="{Binding SelectProviderCommand}"
-                                    CommandParameter="{x:Static vm:AiConfigurationViewModel.OpenAiUrl}" />
-                        </StackPanel>
-                        <TextBlock Text="{x:Static res:Strings.Ai_BaseUrl}" Style="{StaticResource DialogFieldLabelTextStyle}" />
-                        <TextBox Style="{StaticResource LauncherDialogTextBoxStyle}" Text="{Binding BaseUrl, UpdateSourceTrigger=PropertyChanged}" />
-                        <TextBlock Text="{x:Static res:Strings.Ai_Key}" Margin="0,10,0,5" Style="{StaticResource DialogFieldLabelTextStyle}" />
-                        <PasswordBox Style="{StaticResource LauncherDialogPasswordBoxStyle}"
-                                     Tag="{Binding BaseUrl, NotifyOnTargetUpdated=True}" TargetUpdated="ApiKeyBox_OnTargetUpdated"
-                                     PasswordChanged="ApiKeyBox_OnPasswordChanged" IsVisibleChanged="ApiKeyBox_OnIsVisibleChanged" />
-                        <StackPanel Margin="0,6,0,0" Visibility="{Binding HasSavedKey, Converter={StaticResource VisibleWhenTrue}}">
-                            <TextBlock Text="{x:Static res:Strings.Ai_KeyHint}" Style="{StaticResource Hint}" />
-                            <CheckBox Content="{x:Static res:Strings.Ai_RemoveKey}" IsChecked="{Binding RemoveKey}"
-                                      Style="{StaticResource LauncherTickBoxStyle}" />
-                        </StackPanel>
-                        <TextBlock Text="{x:Static res:Strings.Ai_Model}" Margin="0,10,0,5" Style="{StaticResource DialogFieldLabelTextStyle}" />
-                        <DockPanel Visibility="{Binding IsManualModel, Converter={StaticResource VisibleWhenTrue}}">
-                            <Button DockPanel.Dock="Right" Style="{StaticResource LauncherDialogButtonStyle}"
-                                    Margin="{StaticResource DialogTrailingButtonMargin}"
-                                    Content="{x:Static res:Strings.Ai_ListModels}" Command="{Binding LoadModelsCommand}" />
-                            <TextBox Style="{StaticResource LauncherDialogTextBoxStyle}"
-                                     behaviors:TextBoxPlaceholder.Text="{x:Static res:Strings.Ai_ManualModel}"
-                                     Text="{Binding Model, UpdateSourceTrigger=PropertyChanged}" />
-                        </DockPanel>
-                        <DockPanel Visibility="{Binding HasModels, Converter={StaticResource VisibleWhenTrue}}">
-                            <Button DockPanel.Dock="Right" Style="{StaticResource InlineIconButtonStyle}"
-                                    Margin="{StaticResource DialogTrailingButtonMargin}" ToolTip="{x:Static res:Strings.Ai_ManualModel}"
-                                    Command="{Binding EditModelCommand}">
-                                <controls:SvgIcon IconKey="general/general_edit" Style="{StaticResource ButtonIcon}" />
-                            </Button>
-                            <controls:AnimatedComboBox Style="{StaticResource LauncherComboBoxStyle}" ItemsSource="{Binding Models}"
-                                                       SelectedItem="{Binding SelectedModel, Mode=TwoWay}" />
-                        </DockPanel>
-                        <TextBlock Margin="0,12,0,0" Text="{x:Static res:Strings.Ai_Privacy}" Style="{StaticResource Hint}" />
-                        <TextBlock Margin="0,8,0,0" Text="{Binding Error}" Style="{StaticResource Hint}"
-                                   Foreground="{DynamicResource Brush.Text.Danger}" />
-                    </StackPanel>
-                </ScrollViewer>
-                <StackPanel Grid.Row="2" Style="{StaticResource DialogFooterStyle}">
+        <controls:DialogHost Grid.ColumnSpan="2" Panel.ZIndex="100" DialogWidth="420" IsOpen="{Binding IsHistoryDialogOpen}">
+            <StackPanel Margin="24" KeyboardNavigation.TabNavigation="Cycle">
+                <TextBlock Style="{StaticResource DialogTitleTextStyle}" Text="{Binding HistoryDialogTitle}" />
+                <TextBlock Margin="0,14,0,0" Text="{Binding HistoryWarning}" Style="{StaticResource Hint}" />
+                <TextBox Style="{StaticResource LauncherDialogTextBoxStyle}" Margin="0,14,0,0" MaxLength="100"
+                         Text="{Binding EditedTitle, UpdateSourceTrigger=PropertyChanged}"
+                         Visibility="{Binding IsRenaming, Converter={StaticResource VisibleWhenTrue}}" />
+                <StackPanel Style="{StaticResource DialogFooterStyle}" Margin="0,22,0,0">
                     <Button Content="{x:Static res:Strings.Cancel_Button}" Style="{StaticResource LauncherDialogButtonStyle}"
-                            Command="{Binding CloseCommand}" />
-                    <Button Content="{x:Static res:Strings.Ai_Save}" Style="{StaticResource LauncherPrimaryDialogButtonStyle}"
-                            Margin="{StaticResource DialogTrailingButtonMargin}" Command="{Binding SaveCommand}" IsEnabled="{Binding CanEdit}" />
+                            Command="{Binding CancelHistoryCommand}" />
+                    <Button Content="{x:Static res:Strings.Confirm_Button}" Margin="{StaticResource DialogTrailingButtonMargin}"
+                            Command="{Binding ConfirmHistoryCommand}" Style="{StaticResource LauncherPrimaryDialogButtonStyle}" />
                 </StackPanel>
-            </Grid>
+            </StackPanel>
         </controls:DialogHost>
     </Grid>
 </UserControl>

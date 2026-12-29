@@ -250,6 +250,41 @@ public sealed class JsonGameInstanceRepositoryTests : TestTempDirectory
     }
 
     [Fact]
+    public async Task StagingRetriesTransientAccessDenialsBeyondFiveAttempts()
+    {
+        var (settings, settingsService) = CreateSettings();
+        var attempts = 0;
+        var repository = new JsonGameInstanceRepository(settingsService, null, null, null, (source, destination) =>
+        {
+            if (++attempts <= 5)
+                throw new IOException("denied", unchecked((int)0x80070005));
+            Directory.Move(source, destination);
+        }, null);
+        var directory = await CreateStoredInstanceAsync(repository, settings.MinecraftDirectory, "Test");
+        var instance = Assert.Single(await repository.GetAllAsync());
+        var staged = await repository.StageVersionForDeletionAsync(settings.MinecraftDirectory, instance);
+        Assert.True(Directory.Exists(staged));
+        Assert.False(Directory.Exists(directory));
+    }
+
+    [Fact]
+    public async Task StagingDoesNotMoveChangedInstanceOnRetry()
+    {
+        var (settings, settingsService) = CreateSettings();
+        var repository = new JsonGameInstanceRepository(settingsService, null, null, null, (source, destination) =>
+        {
+            File.AppendAllText(InstanceSettingsFingerprint.SettingsPath(source), " ");
+            throw new IOException("locked", unchecked((int)0x80070020));
+        }, null);
+        var directory = await CreateStoredInstanceAsync(repository, settings.MinecraftDirectory, "Test");
+        var instance = Assert.Single(await repository.GetAllAsync());
+        await Assert.ThrowsAsync<GameInstanceMutationConflictException>(() =>
+            repository.StageVersionForDeletionAsync(settings.MinecraftDirectory, instance));
+        Assert.True(Directory.Exists(directory));
+        Assert.False(File.Exists(PendingInstanceDeletionDirectory.GetMarkerPath(directory)));
+    }
+
+    [Fact]
     public async Task StageVersionForDeletionRejectsMismatchedExpectedDirectoryBeforeMoving()
     {
         var (settings, settingsService) = CreateSettings();

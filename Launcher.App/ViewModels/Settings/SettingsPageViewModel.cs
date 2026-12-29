@@ -60,6 +60,7 @@ public sealed partial class SettingsPageViewModel : ObservableObject, IDisposabl
         ILauncherSelfUpdateService launcherSelfUpdateService,
         IApplicationExitService applicationExitService,
         IInfoReferenceProjectCatalog infoReferenceProjectCatalog,
+        AiSettingsViewModel ai,
         ILogger<SettingsFeedbackDialogViewModel>? feedbackDialogLogger = null,
         ILogger<InfoSettingsViewModel>? infoSettingsLogger = null,
         ILogger<SettingsPageViewModel>? logger = null,
@@ -95,6 +96,7 @@ public sealed partial class SettingsPageViewModel : ObservableObject, IDisposabl
                 resolvedDownloadTasksPage,
                 customFileDownloadLogger));
         Language = new LanguageSettingsViewModel(persistence);
+        Ai = ai;
         LaunchMemory = new LaunchMemorySettingsViewModel(persistence, systemMemoryService);
         Java = new JavaSettingsViewModel(
             persistence,
@@ -138,6 +140,7 @@ public sealed partial class SettingsPageViewModel : ObservableObject, IDisposabl
             new(SettingsPageSection.General, Strings.Settings_SectionGeneral, "instance_setting_page/general_setting"),
             new(SettingsPageSection.Download, Strings.Settings_SectionDownload, "setting_page/download"),
             new(SettingsPageSection.Language, Strings.Settings_SectionLanguage, "setting_page/earth"),
+            new(SettingsPageSection.Ai, Strings.Settings_SectionAi, "main_menu_ai"),
             new(SettingsPageSection.LaunchMemory, Strings.Settings_SectionLaunchMemory, "instance_setting_page/launch"),
             new(SettingsPageSection.Java, Strings.Settings_SectionJava, "instance_setting_page/java"),
             new(SettingsPageSection.Theme, Strings.Settings_SectionTheme, "setting_page/theme"),
@@ -155,6 +158,7 @@ public sealed partial class SettingsPageViewModel : ObservableObject, IDisposabl
     public GeneralSettingsViewModel General { get; }
     public DownloadSettingsViewModel Download { get; }
     public LanguageSettingsViewModel Language { get; }
+    public AiSettingsViewModel Ai { get; }
     public LaunchMemorySettingsViewModel LaunchMemory { get; }
     public JavaSettingsViewModel Java { get; }
     public ThemeSettingsViewModel Theme { get; }
@@ -176,7 +180,7 @@ public sealed partial class SettingsPageViewModel : ObservableObject, IDisposabl
     public bool IsJavaSection => SelectedSection?.Section is SettingsPageSection.Java;
     public bool IsThemeSection => SelectedSection?.Section is SettingsPageSection.Theme;
     public bool IsInfoSection => SelectedSection?.Section is SettingsPageSection.Info;
-    public bool UsesVirtualizedScrollHost => SelectedSection?.Section is SettingsPageSection.Java or SettingsPageSection.Info;
+    public bool UsesVirtualizedScrollHost => SelectedSection?.Section is SettingsPageSection.Ai or SettingsPageSection.Java or SettingsPageSection.Info;
 
     public void PrimeFromSettings(LauncherSettings settings)
     {
@@ -188,6 +192,12 @@ public sealed partial class SettingsPageViewModel : ObservableObject, IDisposabl
         Java.Load(settings);
         Theme.Load(settings);
         Info.Load(settings);
+    }
+
+    public void ShowAiSection()
+    {
+        Ai.ShowProvidersCommand.Execute(null);
+        SelectSectionCore(Sections.First(section => section.Section is SettingsPageSection.Ai));
     }
 
     public void ShowJavaSection()
@@ -244,6 +254,7 @@ public sealed partial class SettingsPageViewModel : ObservableObject, IDisposabl
             SettingsPageSection.General => General,
             SettingsPageSection.Download => Download,
             SettingsPageSection.Language => Language,
+            SettingsPageSection.Ai => Ai,
             SettingsPageSection.LaunchMemory => LaunchMemory,
             SettingsPageSection.Java => Java,
             SettingsPageSection.Theme => Theme,
@@ -251,5 +262,7 @@ public sealed partial class SettingsPageViewModel : ObservableObject, IDisposabl
             SettingsPageSection.ControlList => ControlList,
             _ => General
         };
+        if (value?.Section == SettingsPageSection.Ai)
+            _ = Ai.InitializeAsync();
     }
 }

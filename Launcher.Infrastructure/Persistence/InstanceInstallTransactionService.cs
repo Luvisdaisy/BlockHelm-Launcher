@@ -216,8 +216,6 @@ public sealed class InstanceInstallTransactionService : IInstanceInstallTransact
 
     private sealed class Transaction : IInstanceInstallTransaction
     {
-        private const int MaxMoveAttempts = 5;
-        private static readonly TimeSpan MoveRetryDelay = TimeSpan.FromMilliseconds(150);
         private FileStream? pendingLock;
         private readonly GameInstanceSettingsStore settingsStore;
         private readonly ILogger logger;
@@ -280,14 +278,16 @@ public sealed class InstanceInstallTransactionService : IInstanceInstallTransact
                 throw new InstanceInstallNameConflictException(LogicalVersionName);
 
             await ReleasePendingLockAsync().ConfigureAwait(false);
-            EnsureOrdinaryDirectory(PendingDirectory, "Install staging directory");
-            if (!PendingInstanceInstallDirectory.TryReadValidPendingMarker(PendingDirectory, out var marker)
-                || !string.Equals(marker.TransactionId, transactionId, StringComparison.Ordinal))
+            void ValidateSource()
             {
-                throw new GameInstanceMutationConflictException(PendingDirectory, LogicalVersionName);
+                EnsureOrdinaryDirectory(PendingDirectory, "Install staging directory");
+                if (!PendingInstanceInstallDirectory.TryReadValidPendingMarker(PendingDirectory, out var marker)
+                    || !string.Equals(marker.TransactionId, transactionId, StringComparison.Ordinal))
+                    throw new GameInstanceMutationConflictException(PendingDirectory, LogicalVersionName);
             }
 
-            await MoveDirectoryWithRetryAsync(PendingDirectory, FinalDirectory, cancellationToken).ConfigureAwait(false);
+            await InstanceDirectoryMove.MoveAsync(PendingDirectory, FinalDirectory, ValidateSource,
+                Directory.Move, logger, cancellationToken).ConfigureAwait(false);
             IsCommitted = true;
             instance.InstanceDirectory = FinalDirectory;
             InstanceSettingsFingerprint.Observe(instance);
@@ -343,30 +343,6 @@ public sealed class InstanceInstallTransactionService : IInstanceInstallTransact
                 TryDeleteTree(PendingDirectory, logger);
             }
             aborted = true;
-        }
-
-        private static async Task MoveDirectoryWithRetryAsync(
-            string source,
-            string destination,
-            CancellationToken cancellationToken)
-        {
-            for (var attempt = 1; ; attempt++)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                try
-                {
-                    Directory.Move(source, destination);
-                    return;
-                }
-                catch (Exception exception) when (
-                    attempt < MaxMoveAttempts
-                    && exception is IOException or UnauthorizedAccessException
-                    && !Directory.Exists(destination)
-                    && !File.Exists(destination))
-                {
-                    await Task.Delay(MoveRetryDelay, cancellationToken).ConfigureAwait(false);
-                }
-            }
         }
 
         public async ValueTask DisposeAsync()

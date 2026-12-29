@@ -130,6 +130,11 @@ public sealed partial class MainViewModel : ObservableObject
         ResourcesPage = resourcesPage;
         AiPage = aiPage;
         SettingsPage = settingsPage;
+        AiPage.SettingsRequested += () =>
+        {
+            SettingsPage.ShowAiSection();
+            CurrentPage = NavigationCatalog.SettingsPage;
+        };
         GameManagement = gameManagement;
         LaunchStatusDialog = launchStatusDialog;
         UserAgreementDialog = userAgreementDialog;

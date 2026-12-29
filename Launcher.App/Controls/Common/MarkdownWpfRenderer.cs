@@ -1,15 +1,21 @@
-/*
+﻿/*
  * BlockHelm Launcher
  * Copyright (C) 2026 Quan Zhou
  * SPDX-License-Identifier: GPL-3.0-only
  */
 
+using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using Launcher.App.Resources;
+using Markdig.Extensions.Tables;
+using Markdig.Extensions.TaskLists;
+using MarkdownTable = Markdig.Extensions.Tables.Table;
+using MarkdownTableRow = Markdig.Extensions.Tables.TableRow;
+using MarkdownTableCell = Markdig.Extensions.Tables.TableCell;
 using Markdig.Syntax;
 using Markdig.Syntax.Inlines;
 using MarkdownInline = Markdig.Syntax.Inlines.Inline;
@@ -19,18 +25,12 @@ namespace Launcher.App.Controls;
 
 internal static class MarkdownWpfRenderer
 {
-    internal const int MaximumRenderedNodes = 1000;
     internal const int MaximumRenderDepth = 16;
 
-    public static MarkdownRenderResult Render(MarkdownDocument document, ICommand? linkCommand, ICommand? copyCodeCommand = null)
+    public static void Render(MarkdownDocument document, Panel target, int start,
+        ICommand? linkCommand, ICommand? copyCodeCommand)
     {
-        ArgumentNullException.ThrowIfNull(document);
-        var panel = new StackPanel();
-        var state = new RenderState(copyCodeCommand);
-        RenderBlocks(document, panel, linkCommand, state, 0);
-        var elements = panel.Children.Cast<UIElement>().ToArray();
-        panel.Children.Clear();
-        return new MarkdownRenderResult(elements, state.IsTruncated);
+        RenderBlocks(document, target, linkCommand, new RenderState(copyCodeCommand), 0, start);
     }
 
     internal static TextBlock CreateBodyTextBlock()
@@ -51,47 +51,48 @@ internal static class MarkdownWpfRenderer
         Panel target,
         ICommand? linkCommand,
         RenderState state,
-        int depth)
+        int depth,
+        int start = 0)
     {
-        if (!state.Enter(depth))
-            return;
-
+        CheckDepth(depth);
+        var index = start;
         foreach (var block in container)
         {
-            if (!state.ConsumeNode())
-                return;
-
-            switch (block)
+            // An append may extend the old tail and add any number of new blocks.
+            var previous = index < target.Children.Count ? target.Children[index] : null;
+            UIElement? element = block switch
             {
-                case HeadingBlock heading:
-                    target.Children.Add(CreateHeading(heading, linkCommand, state, depth));
-                    break;
-                case ParagraphBlock paragraph:
-                    target.Children.Add(CreateParagraph(paragraph, linkCommand, state, depth));
-                    break;
-                case ListBlock list:
-                    target.Children.Add(CreateList(list, linkCommand, state, depth));
-                    break;
-                case QuoteBlock quote:
-                    target.Children.Add(CreateQuote(quote, linkCommand, state, depth));
-                    break;
-                case ThematicBreakBlock:
-                    target.Children.Add(CreateThematicBreak());
-                    break;
-                case CodeBlock code:
-                    target.Children.Add(CreateCodeBlock(code, state.CopyCodeCommand));
-                    break;
-                case LeafBlock leaf when leaf.Lines.Count > 0:
-                    var fallback = CreateBodyTextBlock();
-                    fallback.Text = leaf.Lines.ToString();
-                    fallback.Margin = new Thickness(0, 0, 0, 8);
-                    target.Children.Add(fallback);
-                    break;
+                HeadingBlock heading => CreateHeading(heading, linkCommand, state, depth),
+                ParagraphBlock paragraph => CreateParagraph(paragraph, linkCommand, state, depth),
+                ListBlock list => CreateList(list, linkCommand, state, depth),
+                QuoteBlock quote => CreateQuote(quote, linkCommand, state, depth),
+                MarkdownTable table => CreateTable(table, linkCommand, state, depth, previous as Border),
+                ThematicBreakBlock => CreateThematicBreak(),
+                CodeBlock code => CreateCodeBlock(code, state.CopyCodeCommand, previous as Border),
+                LeafBlock leaf when leaf.Lines.Count > 0 => CreateFallback(leaf),
+                _ => null
+            };
+            if (element is null)
+                continue;
+            if (previous is null)
+                target.Children.Add(element);
+            else if (previous != element)
+            {
+                target.Children.RemoveAt(index);
+                target.Children.Insert(index, element);
             }
-
-            if (state.IsTruncated)
-                return;
+            index++;
         }
+        if (index < target.Children.Count)
+            target.Children.RemoveRange(index, target.Children.Count - index);
+    }
+
+    private static TextBlock CreateFallback(LeafBlock leaf)
+    {
+        var block = CreateBodyTextBlock();
+        block.Text = leaf.Lines.ToString();
+        block.Margin = new Thickness(0, 0, 0, 8);
+        return block;
     }
 
     private static TextBlock CreateHeading(
@@ -134,7 +135,7 @@ internal static class MarkdownWpfRenderer
             : 1;
         foreach (var child in list)
         {
-            if (child is not ListItemBlock item || !state.ConsumeNode())
+            if (child is not ListItemBlock item)
                 continue;
 
             var row = new Grid { Margin = new Thickness(0, 0, 0, 3) };
@@ -142,7 +143,7 @@ internal static class MarkdownWpfRenderer
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
             var marker = CreateBodyTextBlock();
-            marker.Text = list.IsOrdered ? $"{index}{list.OrderedDelimiter}" : "-";
+            marker.Text = list.IsOrdered ? $"{index}{list.OrderedDelimiter}" : "•";
             marker.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Text.Secondary");
             row.Children.Add(marker);
 
@@ -153,9 +154,6 @@ internal static class MarkdownWpfRenderer
             row.Children.Add(content);
             panel.Children.Add(row);
             index++;
-
-            if (state.IsTruncated)
-                break;
         }
 
         return panel;
@@ -190,6 +188,121 @@ internal static class MarkdownWpfRenderer
         return border;
     }
 
+    private static FrameworkElement CreateTable(
+        MarkdownTable table,
+        ICommand? linkCommand,
+        RenderState state,
+        int depth,
+        Border? previous)
+    {
+        var rows = table.OfType<MarkdownTableRow>().ToArray();
+        var columnCount = Math.Max(table.ColumnDefinitions.Count, rows.Length == 0 ? 0 : rows.Max(row => row.Count));
+        if (columnCount == 0)
+            return new Border();
+
+        // Avoid allocating a huge sparse rectangle for malformed input. The view
+        // falls back to the complete plain text in this case.
+        if ((long)columnCount * rows.Length > 32768)
+            throw new InvalidOperationException();
+
+        var grid = previous?.Child as Grid;
+        var keep = 0;
+        if (grid is null || grid.ColumnDefinitions.Count != columnCount)
+        {
+            grid = new Grid();
+            for (var column = 0; column < columnCount; column++)
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        }
+        else
+        {
+            // Only the unfinished last row can gain more cells or inline formatting.
+            keep = Math.Max(0, Math.Min(rows.Length, grid.RowDefinitions.Count) - 1);
+            grid.Children.RemoveRange(keep * columnCount, grid.Children.Count - keep * columnCount);
+            grid.RowDefinitions.RemoveRange(keep, grid.RowDefinitions.Count - keep);
+        }
+
+        for (var rowIndex = keep; rowIndex < rows.Length; rowIndex++)
+        {
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var row = rows[rowIndex];
+            var cells = new MarkdownTableCell?[columnCount];
+            var position = 0;
+            foreach (var candidate in row.OfType<MarkdownTableCell>())
+            {
+                var index = candidate.ColumnIndex < 0 ? position : candidate.ColumnIndex;
+                if (index < columnCount)
+                    cells[index] ??= candidate;
+                position++;
+            }
+            for (var column = 0; column < columnCount; column++)
+            {
+                var cell = cells[column];
+                var content = new StackPanel();
+                if (cell is not null)
+                {
+                    RenderBlocks(cell, content, linkCommand, state, depth + 2);
+                    TrimTrailingMargin(content);
+                }
+                if (row.IsHeader)
+                    SetFontWeight(content, FontWeights.SemiBold);
+                if (column < table.ColumnDefinitions.Count && table.ColumnDefinitions[column].Alignment is { } alignment)
+                    ApplyAlignment(content, alignment);
+
+                var cellBorder = new Border
+                {
+                    BorderThickness = new Thickness(0, 0, column < columnCount - 1 ? 1 : 0,
+                        rowIndex < rows.Length - 1 ? 1 : 0),
+                    Padding = new Thickness(10, 6, 10, 6),
+                    Child = content
+                };
+                cellBorder.SetResourceReference(Border.BorderBrushProperty, "Brush.Markdown.Divider");
+                if (row.IsHeader)
+                    cellBorder.SetResourceReference(Border.BackgroundProperty, "Brush.Markdown.QuoteBackground");
+                Grid.SetRow(cellBorder, rowIndex);
+                Grid.SetColumn(cellBorder, column);
+                if (cell is not null && cell.ColumnSpan > 1)
+                    Grid.SetColumnSpan(cellBorder, Math.Min(cell.ColumnSpan, columnCount - column));
+                grid.Children.Add(cellBorder);
+            }
+        }
+
+        if (previous?.Child == grid)
+            return previous;
+        var border = new Border
+        {
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6),
+            Margin = new Thickness(0, 2, 0, 11),
+            Child = grid
+        };
+        border.SetResourceReference(Border.BorderBrushProperty, "Brush.Markdown.CodeBorder");
+        return border;
+    }
+
+    private static void SetFontWeight(Panel content, FontWeight weight)
+    {
+        foreach (var child in content.Children)
+        {
+            if (child is TextBlock text)
+                text.FontWeight = weight;
+        }
+    }
+
+    private static void ApplyAlignment(Panel content, TableColumnAlign alignment)
+    {
+        var textAlignment = alignment switch
+        {
+            TableColumnAlign.Center => TextAlignment.Center,
+            TableColumnAlign.Right => TextAlignment.Right,
+            _ => TextAlignment.Left
+        };
+        foreach (var child in content.Children)
+        {
+            if (child is TextBlock text)
+                text.TextAlignment = textAlignment;
+        }
+    }
+
     private static Border CreateThematicBreak()
     {
         var border = new Border
@@ -201,10 +314,23 @@ internal static class MarkdownWpfRenderer
         return border;
     }
 
-    private static Border CreateCodeBlock(CodeBlock code, ICommand? copyCodeCommand)
+    private static Border CreateCodeBlock(CodeBlock code, ICommand? copyCodeCommand, Border? previous)
     {
+        var value = code.Lines.ToString().TrimEnd('\r', '\n');
+        if (previous?.Child is DockPanel panel && panel.Children[0] is Button copy
+            && panel.Children[1] is TextBlock body)
+        {
+            body.Text = value;
+            copy.CommandParameter = value;
+            return previous;
+        }
+        if (previous?.Child is TextBlock existing)
+        {
+            existing.Text = value;
+            return previous;
+        }
         var text = CreateBodyTextBlock();
-        text.Text = code.Lines.ToString().TrimEnd('\r', '\n');
+        text.Text = value;
         text.FontSize = 13;
         text.LineHeight = 19;
         text.SetResourceReference(TextBlock.FontFamilyProperty, "LauncherMonospaceFontFamily");
@@ -244,19 +370,16 @@ internal static class MarkdownWpfRenderer
         RenderState state,
         int depth)
     {
-        if (container is null || !state.Enter(depth))
+        if (container is null)
             return;
+        CheckDepth(depth);
 
         var current = container.FirstChild;
         while (current is not null)
         {
-            if (!state.ConsumeNode())
-                return;
             var rendered = CreateInline(current, linkCommand, state, depth);
             if (rendered is not null)
                 target.Add(rendered);
-            if (state.IsTruncated)
-                return;
             current = current.NextSibling;
         }
     }
@@ -270,7 +393,8 @@ internal static class MarkdownWpfRenderer
         switch (inline)
         {
             case LiteralInline literal:
-                return new Run(literal.Content.ToString());
+                var literalText = StripEmoji(literal.Content.ToString());
+                return literalText.Length == 0 ? null : new Run(literalText);
             case CodeInline code:
                 var codeRun = new Run(code.Content);
                 codeRun.SetResourceReference(TextElement.BackgroundProperty, "Brush.Markdown.CodeBackground");
@@ -298,6 +422,8 @@ internal static class MarkdownWpfRenderer
                 return CreateLink(null, autolink.Url, linkCommand, state, depth, autolink.Url);
             case HtmlEntityInline entity:
                 return new Run(entity.Transcoded.ToString());
+            case TaskList task:
+                return new Run(task.Checked ? "[x]" : "[ ]");
             case ContainerInline container:
                 var span = new Span();
                 AddInlines(span.Inlines, container, linkCommand, state, depth + 1);
@@ -306,6 +432,57 @@ internal static class MarkdownWpfRenderer
                 return null;
         }
     }
+
+    internal static string StripEmoji(string text)
+    {
+        if (string.IsNullOrEmpty(text))
+            return text;
+
+        var builder = new StringBuilder(text.Length);
+        var dropNextSpace = false;
+        for (var index = 0; index < text.Length; index++)
+        {
+            var current = text[index];
+            var codePoint = (int)current;
+            var length = 1;
+            if (char.IsHighSurrogate(current) && index + 1 < text.Length && char.IsLowSurrogate(text[index + 1]))
+            {
+                codePoint = char.ConvertToUtf32(current, text[index + 1]);
+                length = 2;
+            }
+            if (IsEmoji(codePoint))
+            {
+                dropNextSpace = true;
+                index += length - 1;
+                continue;
+            }
+            if (codePoint is 0xFE0E or 0xFE0F or 0x200D or 0x20E3 || codePoint is >= 0xE0020 and <= 0xE007F)
+            {
+                index += length - 1;
+                continue;
+            }
+            if (dropNextSpace && current == ' ')
+            {
+                dropNextSpace = false;
+                index += length - 1;
+                continue;
+            }
+            dropNextSpace = false;
+            builder.Append(text, index, length);
+            index += length - 1;
+        }
+        return builder.ToString();
+    }
+
+    private static bool IsEmoji(int codePoint) => codePoint switch
+    {
+        >= 0x1F000 and <= 0x1FAFF => true,
+        >= 0x2300 and <= 0x23FF => true,
+        >= 0x2600 and <= 0x27BF => true,
+        >= 0x2B00 and <= 0x2BFF => true,
+        0x2122 or 0x2139 or 0x3030 or 0x303D or 0x3297 or 0x3299 => true,
+        _ => false
+    };
 
     private static WpfInline CreateLink(
         ContainerInline? content,
@@ -330,33 +507,11 @@ internal static class MarkdownWpfRenderer
         return span;
     }
 
-    private sealed class RenderState(ICommand? copyCodeCommand)
+    private static void CheckDepth(int depth)
     {
-        private int renderedNodes;
-
-        public ICommand? CopyCodeCommand { get; } = copyCodeCommand;
-
-        public bool IsTruncated { get; private set; }
-
-        public bool Enter(int depth)
-        {
-            if (depth <= MaximumRenderDepth)
-                return true;
-            IsTruncated = true;
-            return false;
-        }
-
-        public bool ConsumeNode()
-        {
-            renderedNodes++;
-            if (renderedNodes <= MaximumRenderedNodes)
-                return true;
-            IsTruncated = true;
-            return false;
-        }
+        if (depth > MaximumRenderDepth)
+            throw new InvalidOperationException();
     }
-}
 
-internal sealed record MarkdownRenderResult(
-    IReadOnlyList<UIElement> Elements,
-    bool IsTruncated);
+    private sealed record RenderState(ICommand? CopyCodeCommand);
+}

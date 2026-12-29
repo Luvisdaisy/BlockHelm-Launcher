@@ -59,8 +59,10 @@ public sealed partial class AgentLoop
         logger.LogInformation("AI tool started. Message={MessageId} Write={Write}", message.Id, request.RequiresApproval);
         try
         {
-            if (context.Closed)
-                throw new ToolException("turn_closed");
+            if (context.Closed || context.Verified)
+                throw new ToolException("tools_disabled");
+            if (context.Created is not null && request.Name is not ("install_mod" or "get_instance_mods"))
+                throw new ToolException("approved_plan_only");
             if (!registry.Tools.TryGetValue(request.Name, out var tool))
                 throw new ToolException("unknown_tool");
 
@@ -122,8 +124,8 @@ public sealed partial class AgentLoop
                 ChatException { Error: ChatError.Audit } => "audit_unavailable",
                 _ => "tool_failed"
             });
-            logger.LogWarning("AI tool failed. Message={MessageId} Code={Code} Type={Type}",
-                message.Id, result.ErrorCode, ex.GetType().Name);
+            logger.LogWarning("AI tool failed. Message={MessageId} Code={Code} Details={Details}",
+                message.Id, result.ErrorCode, SafeExceptionLog.Format(ex, includeStack: result.ErrorCode == "tool_failed"));
         }
         finally
         {
@@ -151,13 +153,30 @@ public sealed partial class AgentLoop
         }
         if (!await AuditAsync(Entry(stage, result.ErrorCode, result.Effect)).ConfigureAwait(false))
             auditFailed = true;
+        // A blocked stale request has no effects. Return the approved choices and allow correction.
+        var blocked = decision == ApprovalDecision.Blocked && result.ErrorCode is
+            "version_not_in_approved_plan" or "already_installed" or "new_instance_required" or "approved_plan_only";
+        if (blocked)
+            result = result with { Content = JsonSerializer.Serialize(new
+            {
+                error = result.ErrorCode, instance = context.Created?.Name, pending = context.RemainingVersionIds
+            }, AgentPrompt.Json) };
         if (auditFailed || stage is ToolStage.Rejected or ToolStage.Cancelled
-            || result.ErrorCode is not null && (context.Rollback is not null ||
+            || !blocked && result.ErrorCode is not (null or "tools_disabled") && (context.Rollback is not null ||
                 request.RequiresApproval && decision is ApprovalDecision.Once or ApprovalDecision.Session))
         {
             context.Closed = true;
             if (context.Rollback is not null)
+            {
                 rollback = await RollbackAsync(session.Id, message.Id, context).ConfigureAwait(false);
+                result = result with { Content = JsonSerializer.Serialize(new
+                {
+                    error = result.ErrorCode, instance = context.Created!.Name,
+                    rollback = context.RollbackStatus, reason = context.RollbackReason,
+                    instanceRemoved = rollback.Error == ChatError.RolledBack,
+                    manualActionRequired = rollback.Error == ChatError.RollbackFailed
+                }, AgentPrompt.Json) };
+            }
         }
 
         execution = execution with
@@ -224,15 +243,30 @@ public sealed partial class AgentLoop
         try
         {
             removed = await rollback().ConfigureAwait(false);
+            if (!removed)
+                context.RollbackReason = "delete_returned_false";
         }
         catch (Exception ex)
         {
-            logger.LogError("AI rollback failed. Message={MessageId} Type={Type}", message, ex.GetType().Name);
+            context.RollbackReason = ex switch
+            {
+                ToolException { Code: "instance_changed" } or GameInstanceMutationConflictException => "instance_changed",
+                InstanceBusyException or IOException { HResult: unchecked((int)0x80070020) or unchecked((int)0x80070021) }
+                    => "instance_busy",
+                UnauthorizedAccessException or IOException { HResult: unchecked((int)0x80070005) } => "access_denied",
+                _ => "delete_failed"
+            };
+            logger.LogError("AI rollback exception. Message={MessageId} Details={Details}",
+                message, SafeExceptionLog.Format(ex, includeStack: false));
         }
 
         var instance = context.Created!.Name;
         context.RollbackStatus = removed ? "rolled_back" : "rollback_failed";
-        await AuditAsync(new(session, message, Guid.NewGuid().ToString("N"), "rollback", "write", "{}",
+        if (!removed)
+            logger.LogError("AI rollback failed. Message={MessageId} Instance={Instance} Reason={Reason} ManualActionRequired=true",
+                message, SensitiveLogText.Redact(instance), context.RollbackReason);
+        var summary = JsonSerializer.Serialize(new { reason = context.RollbackReason, manualActionRequired = !removed }, AgentPrompt.Json);
+        await AuditAsync(new(session, message, Guid.NewGuid().ToString("N"), "rollback", "write", summary,
             ApprovalDecision.Automatic, started, DateTimeOffset.UtcNow, removed ? ToolStage.Completed : ToolStage.Failed,
             removed ? null : context.RollbackStatus, new(instance, [], removed))).ConfigureAwait(false);
         return new(ChatPartKind.Rollback, removed ? ChatPartState.Done : ChatPartState.Error,

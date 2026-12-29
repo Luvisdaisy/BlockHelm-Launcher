@@ -1,4 +1,4 @@
-/*
+﻿/*
  * BlockHelm Launcher
  * Copyright (C) 2026 Quan Zhou
  * SPDX-License-Identifier: GPL-3.0-only
@@ -9,6 +9,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Launcher.Application.Services.Ai;
 using Launcher.Domain.Models.Ai;
+using Launcher.Infrastructure.Persistence;
 using Microsoft.Extensions.Logging;
 
 namespace Launcher.Infrastructure.Ai;
@@ -21,18 +22,20 @@ public sealed class JsonlChatSessionStore(LauncherPathProvider paths, ILogger<Js
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase, allowIntegerValues: false) }
     };
 
-    private readonly string directory = Path.Combine(paths.AiDataDirectory, "sessions");
+    private readonly object fileGate = new();
+    private readonly string dataDirectory = paths.AiDataDirectory;
+    private string DirectoryPath => Path.Combine(dataDirectory, "sessions");
 
     private sealed record Header(string Type, Guid Id, string Title, DateTimeOffset Timestamp);
 
     public Task<IReadOnlyList<ChatSessionSummary>> ListAsync(CancellationToken cancellationToken = default) =>
         Task.Run<IReadOnlyList<ChatSessionSummary>>(() =>
         {
-            if (!Directory.Exists(directory))
+            if (!Directory.Exists(DirectoryPath))
                 return [];
 
             var history = new List<ChatSessionSummary>();
-            foreach (var file in new DirectoryInfo(directory).EnumerateFiles("*.jsonl"))
+            foreach (var file in new DirectoryInfo(DirectoryPath).EnumerateFiles("*.jsonl"))
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (!Guid.TryParseExact(Path.GetFileNameWithoutExtension(file.Name), "N", out var id))
@@ -57,7 +60,7 @@ public sealed class JsonlChatSessionStore(LauncherPathProvider paths, ILogger<Js
         Task.Run(() =>
         {
             using var reader = File.OpenText(SessionPath(id));
-            ReadHeader(reader, id);
+            var header = ReadHeader(reader, id);
             var messages = new List<ChatMessage>();
             var seen = new HashSet<Guid>();
             while (reader.ReadLine() is { } line)
@@ -77,13 +80,22 @@ public sealed class JsonlChatSessionStore(LauncherPathProvider paths, ILogger<Js
             if (messages.Count == 0)
                 throw new InvalidDataException();
 
-            return new ChatSession(id, messages);
+            return new ChatSession(id, messages, header.Title);
         }, cancellationToken);
 
-    public Task AppendAsync(Guid sessionId, ChatMessage message, CancellationToken cancellationToken) =>
-        Task.Run(() =>
+    private Task MutateAsync(Action write, CancellationToken cancellationToken) => Task.Run(() =>
+    {
+        lock (fileGate)
         {
-            Directory.CreateDirectory(directory);
+            cancellationToken.ThrowIfCancellationRequested();
+            write();
+        }
+    }, cancellationToken);
+
+    public Task AppendAsync(Guid sessionId, ChatMessage message, CancellationToken cancellationToken) =>
+        MutateAsync(() =>
+        {
+            Directory.CreateDirectory(DirectoryPath);
             var path = SessionPath(sessionId);
             var first = message.ParentId is null;
             using var file = new FileStream(path, first ? FileMode.CreateNew : FileMode.Open,
@@ -116,7 +128,70 @@ public sealed class JsonlChatSessionStore(LauncherPathProvider paths, ILogger<Js
             }
         }, cancellationToken);
 
-    private string SessionPath(Guid id) => Path.Combine(directory, $"{id:N}.jsonl");
+    public Task RenameAsync(Guid id, string title, CancellationToken cancellationToken = default) =>
+        MutateAsync(() =>
+        {
+            title = title.Trim();
+            if (title.Length is 0 or > 100 || title.Any(char.IsControl))
+                throw new ArgumentException(nameof(title));
+
+            var path = SessionPath(id);
+            var temporary = $"{path}.{Guid.NewGuid():N}.tmp";
+            logger.LogInformation("Renaming AI session. Session={SessionId}", id);
+            // Keep appenders out until the atomic replacement. Copy the message bytes verbatim.
+            using var source = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Delete);
+            ReadLastId(source);
+            source.Position = 0;
+            using var reader = new StreamReader(source, leaveOpen: true);
+            var header = ReadHeader(reader, id);
+            source.Position = 0;
+            // ReadLastId already verified that the file contains a newline.
+            while (source.ReadByte() != '\n') { }
+            try
+            {
+                using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    WriteLine(output, header with { Title = title });
+                    source.CopyTo(output);
+                    output.Flush(flushToDisk: true);
+                }
+                cancellationToken.ThrowIfCancellationRequested();
+                File.Replace(temporary, path, null);
+                logger.LogInformation("Renamed AI session. Session={SessionId}", id);
+            }
+            finally
+            {
+                File.Delete(temporary);
+            }
+        }, cancellationToken);
+
+    public Task DeleteAsync(Guid id, CancellationToken cancellationToken = default) =>
+        MutateAsync(() =>
+        {
+            logger.LogInformation("Deleting AI session. Session={SessionId}", id);
+            File.Delete(SessionPath(id));
+            logger.LogInformation("Deleted AI session. Session={SessionId}", id);
+        }, cancellationToken);
+
+    public Task ClearAsync(CancellationToken cancellationToken = default) =>
+        MutateAsync(() =>
+        {
+            logger.LogInformation("Clearing AI sessions");
+            if (!Directory.Exists(DirectoryPath))
+                return;
+            var count = 0;
+            foreach (var path in Directory.EnumerateFiles(DirectoryPath, "*.jsonl"))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!Guid.TryParseExact(Path.GetFileNameWithoutExtension(path), "N", out _))
+                    continue;
+                File.Delete(path);
+                count++;
+            }
+            logger.LogInformation("Cleared AI sessions. Count={Count}", count);
+        }, cancellationToken);
+
+    private string SessionPath(Guid id) => Path.Combine(DirectoryPath, $"{id:N}.jsonl");
 
     private static Header ReadHeader(StreamReader reader, Guid id)
     {

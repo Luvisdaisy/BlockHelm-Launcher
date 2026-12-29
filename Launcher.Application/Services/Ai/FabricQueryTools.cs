@@ -73,8 +73,7 @@ public sealed class LatestVersionsTool(IGameVersionService versions, IEnumerable
         var target = context.Target;
         return ToolResult.Success(new
         {
-            target.Minecraft, fabricLoader = target.Loader, fabricApi = target.Api.VersionNumber,
-            fabricApiVersionId = target.Api.VersionId
+            target.Minecraft, fabricLoader = target.Loader, fabricApi = target.Api.VersionNumber
         });
     }
 }
@@ -137,7 +136,7 @@ public sealed class SearchModsTool(IResourceCatalogService catalog)
 }
 
 public sealed class ModVersionsTool(IResourceCatalogService catalog)
-    : FabricTool("get_mod_versions", "Look up projectId from search_mods. Use latestStableId only. Skip when absent.",
+    : FabricTool("get_mod_versions", "Look up projectId from search_mods. Use latestCompatibleId (release or beta). Skip when absent.",
         false, "projectId")
 {
     public override ToolPreview? Preview(JsonElement args, AgentToolContext context) =>
@@ -160,18 +159,21 @@ public sealed class ModVersionsTool(IResourceCatalogService catalog)
                 && v.GameVersions.Contains(target.Minecraft, StringComparer.OrdinalIgnoreCase)
                 && v.Loaders.Contains("fabric", StringComparer.OrdinalIgnoreCase)
                 && v.VersionId.Length > 0 && v.FileName.EndsWith(".jar", StringComparison.OrdinalIgnoreCase))
-            .OrderByDescending(v => v.PublishedAt).ToArray();
-        var latest = versions.FirstOrDefault(v => v.VersionType.Equals("release", StringComparison.OrdinalIgnoreCase));
+            .ToArray();
         var bundled = versions.Any(v => v.VersionId == target.Api.VersionId);
+        var compatible = versions.Where(v => v.VersionType.Equals("release", StringComparison.OrdinalIgnoreCase)
+                || v.VersionType.Equals("beta", StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(v => v.PublishedAt).Take(6).ToArray();
         foreach (var prior in context.Choices.Where(x => x.Value.Project.ProjectId == project.ProjectId).ToArray())
             context.Choices.Remove(prior.Key);
-        if (latest is not null && !bundled)
-            context.Choices[latest.VersionId] = new(project, latest);
+        if (!bundled)
+            foreach (var version in compatible)
+                context.Choices[version.VersionId] = new(project, version);
         return ToolResult.Success(new
         {
             project.Title, project.ProjectId, alreadyIncluded = bundled,
-            latestStableId = bundled ? null : latest?.VersionId,
-            versions = versions.OrderByDescending(v => v == latest).Take(6).Select(v => new
+            latestCompatibleId = bundled ? null : compatible.FirstOrDefault()?.VersionId,
+            versions = compatible.Select(v => new
             {
                 v.VersionId, v.VersionNumber, v.VersionType, v.FileName, size = v.ExpectedFileSize,
                 required = v.RequiredDependencies.Select(d => new { d.Project.Title, d.VersionId })

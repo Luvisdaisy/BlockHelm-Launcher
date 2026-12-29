@@ -34,6 +34,7 @@ public partial class SettingsPageView : UserControl
         nameof(SettingsPageSection.General),
         nameof(SettingsPageSection.Download),
         nameof(SettingsPageSection.Language),
+        nameof(SettingsPageSection.Ai),
         nameof(SettingsPageSection.LaunchMemory),
         nameof(SettingsPageSection.Java),
         nameof(SettingsPageSection.Theme),
@@ -161,7 +162,7 @@ public partial class SettingsPageView : UserControl
     }
 
     private static bool UsesDirectScrollHost(string sectionId) =>
-        sectionId is nameof(SettingsPageSection.Java) or nameof(SettingsPageSection.Info);
+        sectionId is nameof(SettingsPageSection.Ai) or nameof(SettingsPageSection.Java) or nameof(SettingsPageSection.Info);
 
     private void ResetSectionPresentation()
     {

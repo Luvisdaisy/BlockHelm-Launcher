@@ -1,4 +1,4 @@
-<?xml version='1.0' encoding='utf-8'?>
+﻿<?xml version='1.0' encoding='utf-8'?>
 <root>
   <resheader name="resmimetype">
     <value>text/microsoft-resx</value>
@@ -756,21 +756,36 @@
   <data name="Resources_ModpackDownloadFileExistsMessageFormat" xml:space="preserve">
     <value>A file with the same name already exists in the download location: {0}</value>
   </data>
-  <data name="Page_Ai" xml:space="preserve"><value>AI assistant</value></data>
+  <data name="Page_Ai" xml:space="preserve"><value>Blocker AI</value></data>
   <data name="Ai_NewChat" xml:space="preserve"><value>New chat</value></data>
   <data name="Ai_You" xml:space="preserve"><value>You</value></data>
   <data name="Ai_Welcome" xml:space="preserve"><value>What would you like to explore?</value></data>
+  <data name="Ai_Rename" xml:space="preserve"><value>Rename</value></data>
+  <data name="Ai_Delete" xml:space="preserve"><value>Delete chat</value></data>
+  <data name="Ai_Clear" xml:space="preserve"><value>Clear all chats</value></data>
+  <data name="Ai_DeleteWarning" xml:space="preserve"><value>Delete “{0}”? This cannot be undone.</value></data>
+  <data name="Ai_ClearWarning" xml:space="preserve"><value>Permanently delete all local chats, including those hidden by search? Providers, models and audit logs will remain.</value></data>
+  <data name="Ai_HistoryWriteError" xml:space="preserve"><value>Couldn’t finish updating chats. Check file permissions and disk space.</value></data>
+  <data name="Ai_Bottom" xml:space="preserve"><value>Jump to bottom</value></data>
+  <data name="Ai_Profiles" xml:space="preserve"><value>Profile (save to switch)</value></data>
+  <data name="Ai_NewProfile" xml:space="preserve"><value>New profile</value></data>
+  <data name="Ai_ProfileName" xml:space="preserve"><value>Profile name (optional)</value></data>
+  <data name="Ai_Usage" xml:space="preserve"><value>{0} input · {1} output · {2} tokens total</value></data>
+  <data name="Ai_TotalTokens" xml:space="preserve"><value>{0} tokens total</value></data>
+  <data name="Ai_SessionTokens" xml:space="preserve"><value>{0} tokens reported in chat</value></data>
+  <data name="Ai_SuggestPlan" xml:space="preserve"><value>Suggest lightweight Fabric mods for a low-end PC. List compatible versions without installing.</value></data>
   <data name="Ai_SuggestMods" xml:space="preserve"><value>Create an optimized Fabric instance with quality-of-life mods</value></data>
   <data name="Ai_SuggestMemory" xml:space="preserve"><value>How much memory should I give a modpack?</value></data>
   <data name="Ai_SuggestWorld" xml:space="preserve"><value>How do I back up a world before updating?</value></data>
-  <data name="Ai_Scope" xml:space="preserve"><value>Review the plan before approving changes. On cancellation or failure, the assistant tries to remove only the newly created instance.</value></data>
+  <data name="Ai_Scope" xml:space="preserve"><value>Review the plan before approving changes. On cancellation or failure, Blocker tries to remove only the newly created instance.</value></data>
   <data name="Ai_Thinking" xml:space="preserve"><value>Thinking…</value></data>
   <data name="Ai_ReasoningOnly" xml:space="preserve"><value>No final answer was returned. Retry or change models.</value></data>
   <data name="Ai_StepLimit" xml:space="preserve"><value>Step limit reached. Try a smaller task.</value></data>
   <data name="Ai_AuditError" xml:space="preserve"><value>Stopped because the audit log could not be written. Check disk space and permissions.</value></data>
   <data name="Ai_Unverified" xml:space="preserve"><value>Installation was not verified. The operation did not complete.</value></data>
   <data name="Ai_RolledBack" xml:space="preserve"><value>Rolled back the new instance “{0}”.</value></data>
-  <data name="Ai_RollbackFailed" xml:space="preserve"><value>Could not safely roll back “{0}”. Check your instance list.</value></data>
+  <data name="Ai_RollbackFailed" xml:space="preserve"><value>Manual action required. Could not safely roll back “{0}”. Check the instance list and review any remaining files before removing them.</value></data>
+  <data name="Ai_VerifiedFiles" xml:space="preserve"><value>Installation verified. The instance and its enabled mod files are listed below.</value></data>
   <data name="Ai_ReadVersions" xml:space="preserve"><value>Check latest stable versions</value></data>
   <data name="Ai_ReadInstances" xml:space="preserve"><value>Check existing instances</value></data>
   <data name="Ai_SearchMods" xml:space="preserve"><value>Search mods</value></data>
@@ -810,6 +825,45 @@
   <data name="Ai_Copied" xml:space="preserve"><value>Copied to clipboard</value></data>
   <data name="Ai_CopyFailed" xml:space="preserve"><value>Couldn’t copy. Try again.</value></data>
   <data name="Ai_Configure" xml:space="preserve"><value>Set up model</value></data>
+  <data name="Settings_SectionAi" xml:space="preserve"><value>AI</value></data>
+  <data name="Ai_Setup" xml:space="preserve"><value>Settings → AI → Providers</value></data>
+  <data name="Ai_Providers" xml:space="preserve"><value>Providers</value></data>
+  <data name="Ai_ProviderSummary" xml:space="preserve"><value>{0} · Default model {1} · {2} enabled</value></data>
+  <data name="Ai_KeyAuth" xml:space="preserve"><value>API key</value></data>
+  <data name="Ai_NoKey" xml:space="preserve"><value>No key</value></data>
+  <data name="Ai_NoModel" xml:space="preserve"><value>None</value></data>
+  <data name="Ai_Default" xml:space="preserve"><value>Default</value></data>
+  <data name="Ai_MakeDefault" xml:space="preserve"><value>Set default</value></data>
+  <data name="Ai_Enabled" xml:space="preserve"><value>Enabled</value></data>
+  <data name="Ai_Untested" xml:space="preserve"><value>Untested</value></data>
+  <data name="Ai_Connected" xml:space="preserve"><value>Connected</value></data>
+  <data name="Ai_ConnectionError" xml:space="preserve"><value>Failed</value></data>
+  <data name="Ai_AddProvider" xml:space="preserve"><value>Add provider</value></data>
+  <data name="Ai_EditProvider" xml:space="preserve"><value>Connection</value></data>
+  <data name="Ai_ProviderName" xml:space="preserve"><value>Provider name</value></data>
+  <data name="Ai_Preset" xml:space="preserve"><value>Provider preset</value></data>
+  <data name="Ai_OpenAi" xml:space="preserve"><value>OpenAI</value></data>
+  <data name="Ai_DeepSeek" xml:space="preserve"><value>DeepSeek</value></data>
+  <data name="Ai_Zhipu" xml:space="preserve"><value>Zhipu AI</value></data>
+  <data name="Ai_SiliconFlow" xml:space="preserve"><value>SiliconFlow</value></data>
+  <data name="Ai_Custom" xml:space="preserve"><value>Custom OpenAI compatible</value></data>
+  <data name="Ai_TestConnection" xml:space="preserve"><value>Test connection</value></data>
+  <data name="Ai_TestResult" xml:space="preserve"><value>Connected. Found {0} models.</value></data>
+  <data name="Ai_KeySet" xml:space="preserve"><value>Key set ••••{0}. Leave blank to keep it.</value></data>
+  <data name="Ai_DraftKey" xml:space="preserve"><value>New key entered, pending save.</value></data>
+  <data name="Ai_ChangeUrl" xml:space="preserve"><value>After changing the URL, re-enter or remove the key.</value></data>
+  <data name="Ai_Busy" xml:space="preserve"><value>Working…</value></data>
+  <data name="Ai_StartSetup" xml:space="preserve"><value>Add a provider, then choose your chat models.</value></data>
+  <data name="Ai_AddModels" xml:space="preserve"><value>Find and add models</value></data>
+  <data name="Ai_AddSelected" xml:space="preserve"><value>Add</value></data>
+  <data name="Ai_SelectModels" xml:space="preserve"><value>Select models or enter one new model ID.</value></data>
+  <data name="Ai_EmptyModels" xml:space="preserve"><value>No models yet. The first model you add becomes the default.</value></data>
+  <data name="Ai_Behavior" xml:space="preserve"><value>Chat behavior</value></data>
+  <data name="Ai_Streaming" xml:space="preserve"><value>Stream responses</value></data>
+  <data name="Ai_Data" xml:space="preserve"><value>Data and privacy</value></data>
+  <data name="Ai_HistoryCount" xml:space="preserve"><value>Local chats</value></data>
+  <data name="Ai_Storage" xml:space="preserve"><value>Chats are in %APPDATA%\BHL\ai\sessions. The launcher never syncs keys.</value></data>
+  <data name="Ai_LoadError" xml:space="preserve"><value>Could not read AI settings. Check the configuration file and permissions.</value></data>
   <data name="Ai_Settings" xml:space="preserve"><value>Model settings</value></data>
   <data name="Ai_ProviderLocal" xml:space="preserve"><value>Ollama</value></data>
   <data name="Ai_ProviderOpenAi" xml:space="preserve"><value>OpenAI compatible</value></data>
@@ -827,6 +881,7 @@
   <data name="Ai_ModelError" xml:space="preserve"><value>Check the base URL and model ID. You can enter a model manually.</value></data>
   <data name="Ai_RateLimited" xml:space="preserve"><value>Rate or quota limit reached. Try again later.</value></data>
   <data name="Ai_NetworkError" xml:space="preserve"><value>Request failed. Check your connection and model service.</value></data>
+  <data name="Ai_OutputLimit" xml:space="preserve"><value>The reply reached the output limit. Raise the limit or shorten your prompt and try again.</value></data>
   <data name="Ai_InvalidResponse" xml:space="preserve"><value>Empty or interrupted response. Retry or check service compatibility.</value></data>
   <data name="Ai_StorageError" xml:space="preserve"><value>Chat not fully saved. Copy important text and check disk space and permissions.</value></data>
   <data name="Ai_HistoryError" xml:space="preserve"><value>Couldn’t load chat history. Check files and permissions.</value></data>

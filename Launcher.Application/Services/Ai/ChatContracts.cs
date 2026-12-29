@@ -1,4 +1,4 @@
-/*
+﻿/*
  * BlockHelm Launcher
  * Copyright (C) 2026 Quan Zhou
  * SPDX-License-Identifier: GPL-3.0-only
@@ -20,20 +20,25 @@ public interface IChatSessionStore
 {
     Task<IReadOnlyList<ChatSessionSummary>> ListAsync(CancellationToken cancellationToken = default);
     Task<ChatSession> LoadAsync(Guid id, CancellationToken cancellationToken = default);
+    Task RenameAsync(Guid id, string title, CancellationToken cancellationToken = default);
+    Task DeleteAsync(Guid id, CancellationToken cancellationToken = default);
+    Task ClearAsync(CancellationToken cancellationToken = default);
     Task AppendAsync(Guid sessionId, ChatMessage message, CancellationToken cancellationToken);
 }
 
 public sealed record LlmRequest(string SystemPrompt, IReadOnlyList<ChatMessage> Messages,
     IReadOnlyList<AgentToolDefinition> Tools);
 
-public sealed record LlmDelta(string? Text = null, bool Reasoning = false, ToolExecution? Call = null);
+public sealed record LlmDelta(string? Text = null, bool Reasoning = false, ToolExecution? Call = null,
+    TokenUsage? Usage = null);
 
 public interface ILlmClient
 {
     IAsyncEnumerable<LlmDelta> StreamAsync(ChatConfiguration configuration,
         LlmRequest request, CancellationToken cancellationToken);
 
-    Task<IReadOnlyList<string>> ListModelsAsync(string baseUrl, string? apiKey, CancellationToken cancellationToken);
+    Task<IReadOnlyList<string>> ListModelsAsync(string baseUrl, string? apiKey, CancellationToken cancellationToken,
+        Guid providerId = default);
 }
 
 public sealed class ChatException(ChatError error) : Exception(error.ToString())
@@ -41,14 +46,38 @@ public sealed class ChatException(ChatError error) : Exception(error.ToString())
     public ChatError Error { get; } = error;
 }
 
-// Secrets never flow back to the UI. A null key means reuse only for the same endpoint.
-public sealed record ChatConfiguration(string BaseUrl, string Model, bool HasApiKey);
+// Immutable request snapshot. A running turn keeps its endpoint and model across settings changes.
+public sealed record ChatConfiguration(string BaseUrl, string Model, bool HasApiKey,
+    ChatProvider Provider = ChatProvider.OpenAiCompatible, double? Temperature = null, int? MaxTokens = null,
+    Guid ProviderId = default, bool Stream = true)
+{
+    public static ChatConfiguration? Resolve(ChatSettings settings, string? selectedModel = null)
+    {
+        if (settings.DefaultProvider is not { Enabled: true } provider)
+            return null;
+        var model = selectedModel ?? provider.DefaultModel;
+        if (model is null || !provider.Models.Any(m => m.Enabled && m.Id == model))
+            return null;
+        var generation = settings.CurrentGeneration;
+        return new(provider.BaseUrl, model, provider.HasApiKey, provider.Protocol, generation.Temperature,
+            generation.MaxTokens, provider.Id, settings.Stream);
+    }
+}
+
+public interface IChatEndpointResolver
+{
+    string NormalizeUrl(string baseUrl);
+    Task<string> ResolveKeyAsync(string baseUrl, string? apiKey, CancellationToken cancellationToken,
+        Guid providerId = default);
+}
 
 public interface IChatConfigurationStore
 {
-    Task<ChatConfiguration?> LoadAsync(CancellationToken cancellationToken = default);
-    Task<ChatConfiguration> SaveAsync(string baseUrl, string model, string? apiKey,
-        CancellationToken cancellationToken = default);
+    Task<ChatSettings> LoadSettingsAsync(CancellationToken cancellationToken = default);
+
+    // A null key retains ciphertext only for the same provider and endpoint. Empty explicitly removes it.
+    Task<ChatSettings> SaveSettingsAsync(ChatSettings settings, Guid? keyProviderId = null,
+        string? apiKey = null, CancellationToken cancellationToken = default);
 }
 
 public sealed record AgentToolDefinition(string Name, string Description, JsonElement Parameters);

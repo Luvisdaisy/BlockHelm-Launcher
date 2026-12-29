@@ -19,7 +19,18 @@ public sealed class ChatMessageViewModel(ChatMessage message, Func<Guid, Approva
     public Guid Id { get; } = message.Id;
     public bool IsUser { get; } = message.Role == ChatRole.User;
     public string Author => IsUser ? Strings.Ai_You : Strings.Page_Ai;
+    private TokenUsage? usage = message.Usage;
+    public string Usage => usage switch
+    {
+        { Input: { } input, Output: { } output } =>
+            string.Format(Strings.Ai_Usage, input, output, usage.Total),
+        { } counts => string.Format(Strings.Ai_TotalTokens, counts.Total),
+        null => string.Empty
+    };
     public bool IsTool => message.Role == ChatRole.Tool;
+    public bool RequiresApproval { get; } = message.Parts.Any(p => p.Kind == ChatPartKind.ToolExecution
+        && p.Tool?.RequiresApproval == true);
+    public bool IsCompleted => Parts.Count > 0 && Parts.All(p => p.State is ChatPartState.Done or ChatPartState.Error);
     public ObservableCollection<ChatPartViewModel> Parts { get; } = new(message.Parts
         .Where(p => p.Kind != ChatPartKind.ToolCall).Select(p => new ChatPartViewModel(p, message.Id, decide)));
     public bool IsVisible => Parts.Any(p => p.State != ChatPartState.Done || p.Text.Length > 0
@@ -27,6 +38,8 @@ public sealed class ChatMessageViewModel(ChatMessage message, Func<Guid, Approva
 
     public void Complete(ChatMessage snapshot)
     {
+        usage = snapshot.Usage;
+        OnPropertyChanged(nameof(Usage));
         var index = 0;
         foreach (var part in snapshot.Parts.Where(p => p.Kind != ChatPartKind.ToolCall))
         {
@@ -93,6 +106,7 @@ public sealed partial class ChatPartViewModel(ChatPart part, Guid messageId, Fun
         },
         ChatPartKind.Rollback => string.Format(part.Error == ChatError.RolledBack
             ? Strings.Ai_RolledBack : Strings.Ai_RollbackFailed, part.Text),
+        ChatPartKind.Verification => Strings.Ai_VerifiedFiles + Environment.NewLine + part.Text,
         ChatPartKind.Text when part.State == ChatPartState.Pending => Strings.Ai_Waiting,
         _ => Describe(part.Error)
     };
@@ -111,6 +125,7 @@ public sealed partial class ChatPartViewModel(ChatPart part, Guid messageId, Fun
         ChatError.Model => Strings.Ai_ModelError,
         ChatError.RateLimited => Strings.Ai_RateLimited,
         ChatError.Storage => Strings.Ai_StorageError,
+        ChatError.OutputLimit => Strings.Ai_OutputLimit,
         ChatError.InvalidResponse => Strings.Ai_InvalidResponse,
         _ => Strings.Ai_NetworkError
     };

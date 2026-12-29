@@ -178,12 +178,11 @@ public sealed class GameFileIntegrityServiceTests : TestTempDirectory
         var repairService = new ManagedVersionRepairService(httpClient);
         var builder = new RequiredGameFileManifestBuilder(repairService);
 
-        var plan = await builder.ResolveFinalCommandAsync(
-            new GameFileIntegrityRequest(minecraftDirectory, versionName, versionDirectory),
-            CancellationToken.None);
-        _ = await builder.ResolveFinalCommandAsync(
-            new GameFileIntegrityRequest(minecraftDirectory, versionName, versionDirectory),
-            CancellationToken.None);
+        // This fixture only serves Mojang URLs. Regional mirror fallback would add unrelated requests.
+        var request = new GameFileIntegrityRequest(minecraftDirectory, versionName, versionDirectory,
+            DownloadSourcePreference.Official);
+        var plan = await builder.ResolveFinalCommandAsync(request, CancellationToken.None);
+        _ = await builder.ResolveFinalCommandAsync(request, CancellationToken.None);
 
         Assert.Equal("net.fabricmc.loader.impl.launch.knot.KnotClient", plan.VersionJson["mainClass"]!.GetValue<string>());
         Assert.Contains(

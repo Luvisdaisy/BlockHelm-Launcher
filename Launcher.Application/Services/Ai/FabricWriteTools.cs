@@ -13,7 +13,7 @@ namespace Launcher.Application.Services.Ai;
 public sealed class CreateInstanceTool(IGameInstanceService instances, ISettingsService settings, IModService mods)
     : FabricTool("create_instance",
         "After presenting a visible plan, create a NEW instance with the resolved versions and Fabric API. " +
-        "versionIds contains ONLY mod latestStableId values from get_mod_versions. Exclude Minecraft, Loader and API. " +
+        "versionIds contains ONLY mod latestCompatibleId values from get_mod_versions. Exclude Minecraft, Loader and API. " +
         "This function requests approval and waits for the user.",
         true, "instanceName", "versionIds")
 {
@@ -46,7 +46,7 @@ public sealed class CreateInstanceTool(IGameInstanceService instances, ISettings
     private static ModChoice[] Choices(JsonElement args, AgentToolContext context) =>
         args.GetProperty("versionIds").EnumerateArray().Select(id =>
             context.Choices.TryGetValue(id.GetString()!, out var choice) ? choice
-                : throw new ToolException("unknown_or_unstable_version")).ToArray();
+                : throw new ToolException("unknown_version")).ToArray();
 
     public override async Task<ToolResult> ExecuteAsync(JsonElement args, AgentToolContext context,
         IProgress<ToolProgress> progress, CancellationToken cancellationToken)
@@ -77,7 +77,7 @@ public sealed class CreateInstanceTool(IGameInstanceService instances, ISettings
         return ToolResult.Success(new
         {
             created = instance.Name, target.Minecraft, target.Loader, fabricApi = target.Api.VersionNumber,
-            files = context.ExpectedFiles, pending = context.Plan.Keys
+            files = context.ExpectedFiles, pending = context.RemainingVersionIds
         }, new(instance.Name, initial.Select(m => $"{m.FileName} {target.Api.VersionNumber}").ToArray()));
     }
 }
@@ -153,7 +153,7 @@ public sealed class InstallModTool(IGameInstanceService instances, ISettingsServ
         return ToolResult.Success(new
         {
             instance = instance.Name, installed = preview.Mod, version.VersionNumber, version.FileName,
-            alreadyPresent = existing, dependencies = automatic
+            alreadyPresent = existing, dependencies = automatic, pending = context.RemainingVersionIds
         }, Effect(added));
     }
 }

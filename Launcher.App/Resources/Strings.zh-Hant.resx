@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <root>
   <resheader name="resmimetype">
     <value>text/microsoft-resx</value>
@@ -756,10 +756,24 @@
   <data name="Resources_ModpackDownloadFileExistsMessageFormat" xml:space="preserve">
     <value>下載位置已存在同名檔案：{0}</value>
   </data>
-  <data name="Page_Ai" xml:space="preserve"><value>AI 助手</value></data>
+  <data name="Page_Ai" xml:space="preserve"><value>Blocker AI</value></data>
   <data name="Ai_NewChat" xml:space="preserve"><value>新建對話</value></data>
   <data name="Ai_You" xml:space="preserve"><value>你</value></data>
   <data name="Ai_Welcome" xml:space="preserve"><value>想聊些什麼？</value></data>
+  <data name="Ai_Rename" xml:space="preserve"><value>重新命名</value></data>
+  <data name="Ai_Delete" xml:space="preserve"><value>刪除對話</value></data>
+  <data name="Ai_Clear" xml:space="preserve"><value>清空所有對話</value></data>
+  <data name="Ai_DeleteWarning" xml:space="preserve"><value>確定刪除「{0}」嗎？此操作無法復原。</value></data>
+  <data name="Ai_ClearWarning" xml:space="preserve"><value>將永久刪除本機全部對話，包括搜尋結果以外的對話。服務商、模型和工具稽核記錄會保留。</value></data>
+  <data name="Ai_HistoryWriteError" xml:space="preserve"><value>對話操作未完成，請檢查檔案權限和磁碟空間。</value></data>
+  <data name="Ai_Bottom" xml:space="preserve"><value>回到底部</value></data>
+  <data name="Ai_Profiles" xml:space="preserve"><value>設定檔（儲存後切換）</value></data>
+  <data name="Ai_NewProfile" xml:space="preserve"><value>新增設定檔</value></data>
+  <data name="Ai_ProfileName" xml:space="preserve"><value>設定檔名稱（選填）</value></data>
+  <data name="Ai_Usage" xml:space="preserve"><value>輸入 {0} · 輸出 {1} · 共 {2} tokens</value></data>
+  <data name="Ai_TotalTokens" xml:space="preserve"><value>共 {0} tokens</value></data>
+  <data name="Ai_SessionTokens" xml:space="preserve"><value>對話已回報 {0} tokens</value></data>
+  <data name="Ai_SuggestPlan" xml:space="preserve"><value>為低階電腦推薦輕量 Fabric 模組，列出相容版本，先不安裝</value></data>
   <data name="Ai_SuggestMods" xml:space="preserve"><value>建立最新 Fabric 實例，加入效能與便利模組</value></data>
   <data name="Ai_SuggestMemory" xml:space="preserve"><value>玩模組包時，怎麼分配記憶體？</value></data>
   <data name="Ai_SuggestWorld" xml:space="preserve"><value>升級遊戲前，如何備份存檔？</value></data>
@@ -770,7 +784,8 @@
   <data name="Ai_AuditError" xml:space="preserve"><value>稽核記錄寫入失敗，操作已中止。請檢查磁碟和寫入權限。</value></data>
   <data name="Ai_Unverified" xml:space="preserve"><value>未完成安裝驗證，本次操作未成功。</value></data>
   <data name="Ai_RolledBack" xml:space="preserve"><value>已回復本次建立的實例「{0}」。</value></data>
-  <data name="Ai_RollbackFailed" xml:space="preserve"><value>無法安全回復「{0}」，請檢查實例清單。</value></data>
+  <data name="Ai_RollbackFailed" xml:space="preserve"><value>需手動處理：無法安全回復「{0}」。請在實例清單中核對殘留內容，確認無誤後再手動清理。</value></data>
+  <data name="Ai_VerifiedFiles" xml:space="preserve"><value>安裝已驗證。實例與已啟用的模組檔案如下</value></data>
   <data name="Ai_ReadVersions" xml:space="preserve"><value>查詢最新穩定版本</value></data>
   <data name="Ai_ReadInstances" xml:space="preserve"><value>檢查現有實例</value></data>
   <data name="Ai_SearchMods" xml:space="preserve"><value>搜尋模組</value></data>
@@ -810,6 +825,45 @@
   <data name="Ai_Copied" xml:space="preserve"><value>已複製到剪貼簿</value></data>
   <data name="Ai_CopyFailed" xml:space="preserve"><value>無法複製，請重試。</value></data>
   <data name="Ai_Configure" xml:space="preserve"><value>設定模型</value></data>
+  <data name="Settings_SectionAi" xml:space="preserve"><value>AI</value></data>
+  <data name="Ai_Setup" xml:space="preserve"><value>設定 → AI → 服務商</value></data>
+  <data name="Ai_Providers" xml:space="preserve"><value>服務商</value></data>
+  <data name="Ai_ProviderSummary" xml:space="preserve"><value>{0} · 預設模型 {1} · 已啟用 {2} 個模型</value></data>
+  <data name="Ai_KeyAuth" xml:space="preserve"><value>API Key</value></data>
+  <data name="Ai_NoKey" xml:space="preserve"><value>無金鑰</value></data>
+  <data name="Ai_NoModel" xml:space="preserve"><value>尚未選擇</value></data>
+  <data name="Ai_Default" xml:space="preserve"><value>預設</value></data>
+  <data name="Ai_MakeDefault" xml:space="preserve"><value>設為預設</value></data>
+  <data name="Ai_Enabled" xml:space="preserve"><value>啟用</value></data>
+  <data name="Ai_Untested" xml:space="preserve"><value>尚未測試</value></data>
+  <data name="Ai_Connected" xml:space="preserve"><value>已連線</value></data>
+  <data name="Ai_ConnectionError" xml:space="preserve"><value>異常</value></data>
+  <data name="Ai_AddProvider" xml:space="preserve"><value>新增服務商</value></data>
+  <data name="Ai_EditProvider" xml:space="preserve"><value>連線設定</value></data>
+  <data name="Ai_ProviderName" xml:space="preserve"><value>服務商名稱</value></data>
+  <data name="Ai_Preset" xml:space="preserve"><value>服務商預設</value></data>
+  <data name="Ai_OpenAi" xml:space="preserve"><value>OpenAI</value></data>
+  <data name="Ai_DeepSeek" xml:space="preserve"><value>DeepSeek</value></data>
+  <data name="Ai_Zhipu" xml:space="preserve"><value>智譜</value></data>
+  <data name="Ai_SiliconFlow" xml:space="preserve"><value>矽基流動</value></data>
+  <data name="Ai_Custom" xml:space="preserve"><value>自訂 OpenAI 相容</value></data>
+  <data name="Ai_TestConnection" xml:space="preserve"><value>測試連線</value></data>
+  <data name="Ai_TestResult" xml:space="preserve"><value>已連線，可查詢到 {0} 個模型。</value></data>
+  <data name="Ai_KeySet" xml:space="preserve"><value>金鑰已設定 ••••{0}，留空保留原金鑰。</value></data>
+  <data name="Ai_DraftKey" xml:space="preserve"><value>已輸入新金鑰，尚未儲存。</value></data>
+  <data name="Ai_ChangeUrl" xml:space="preserve"><value>變更位址後，請重新輸入金鑰或選擇清除。</value></data>
+  <data name="Ai_Busy" xml:space="preserve"><value>處理中…</value></data>
+  <data name="Ai_StartSetup" xml:space="preserve"><value>新增服務商，再選擇用於對話的模型。</value></data>
+  <data name="Ai_AddModels" xml:space="preserve"><value>搜尋並新增模型</value></data>
+  <data name="Ai_AddSelected" xml:space="preserve"><value>新增</value></data>
+  <data name="Ai_SelectModels" xml:space="preserve"><value>勾選要新增的模型，或直接輸入一個新的模型 ID。</value></data>
+  <data name="Ai_EmptyModels" xml:space="preserve"><value>尚未新增模型。第一個新增的模型將設為預設。</value></data>
+  <data name="Ai_Behavior" xml:space="preserve"><value>對話行為</value></data>
+  <data name="Ai_Streaming" xml:space="preserve"><value>串流輸出</value></data>
+  <data name="Ai_Data" xml:space="preserve"><value>資料與隱私</value></data>
+  <data name="Ai_HistoryCount" xml:space="preserve"><value>本機對話數</value></data>
+  <data name="Ai_Storage" xml:space="preserve"><value>對話位於 %APPDATA%\BHL\ai\sessions。啟動器不會同步金鑰。</value></data>
+  <data name="Ai_LoadError" xml:space="preserve"><value>無法讀取 AI 設定。請檢查設定檔和存取權限後重試。</value></data>
   <data name="Ai_Settings" xml:space="preserve"><value>模型設定</value></data>
   <data name="Ai_ProviderLocal" xml:space="preserve"><value>Ollama</value></data>
   <data name="Ai_ProviderOpenAi" xml:space="preserve"><value>OpenAI 相容</value></data>
@@ -827,6 +881,7 @@
   <data name="Ai_ModelError" xml:space="preserve"><value>請檢查服務位址和模型 ID，也可以手動輸入模型名稱。</value></data>
   <data name="Ai_RateLimited" xml:space="preserve"><value>請求過於頻繁或額度不足，請稍後再試。</value></data>
   <data name="Ai_NetworkError" xml:space="preserve"><value>無法完成請求，請檢查網路和模型服務是否正常。</value></data>
+  <data name="Ai_OutputLimit" xml:space="preserve"><value>回覆已達輸出上限。請提高上限或縮短問題後重試。</value></data>
   <data name="Ai_InvalidResponse" xml:space="preserve"><value>回覆為空或傳輸中斷，請重試或檢查服務相容性。</value></data>
   <data name="Ai_StorageError" xml:space="preserve"><value>對話未完整儲存。請複製重要內容，檢查磁碟空間和寫入權限。</value></data>
   <data name="Ai_HistoryError" xml:space="preserve"><value>無法讀取對話，請檢查檔案和讀取權限。</value></data>
