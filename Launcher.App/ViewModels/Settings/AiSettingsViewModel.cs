@@ -18,8 +18,7 @@ public sealed record AiProviderCard(ChatProviderEntry Entry, bool IsDefault, str
 {
     public string Title => Entry.Name.Length > 0 ? Entry.Name : Entry.BaseUrl;
     public string Summary => string.Format(Strings.Ai_ProviderSummary,
-        Entry.HasApiKey ? Strings.Ai_KeyAuth : Entry.Protocol == ChatProvider.Ollama
-            ? Strings.Ai_ProviderLocal : Strings.Ai_NoKey,
+        Entry.HasApiKey ? Strings.Ai_KeyAuth : Strings.Ai_NoKey,
         Entry.DefaultModel ?? Strings.Ai_NoModel, Entry.Models.Count(m => m.Enabled));
     public string DefaultLabel => IsDefault ? Strings.Ai_Default : Strings.Ai_MakeDefault;
     public bool CanSetDefault => !IsDefault && Entry.Enabled && Entry.DefaultModel is not null;

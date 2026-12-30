@@ -6,7 +6,7 @@
 
 namespace Launcher.Domain.Models.Ai;
 
-public enum ChatProvider { OpenAiCompatible, Ollama }
+public enum ChatProvider { OpenAiCompatible, Unsloth }
 
 public sealed record ChatModel(string Id, bool Enabled = true);
 

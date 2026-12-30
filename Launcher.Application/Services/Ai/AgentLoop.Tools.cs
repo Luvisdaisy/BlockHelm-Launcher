@@ -56,7 +56,8 @@ public sealed partial class AgentLoop
         }
 
         publish(new(AgentEventKind.ToolExecutionStart, Snapshot(ChatPartState.Pending), Tool: execution));
-        logger.LogInformation("AI tool started. Message={MessageId} Write={Write}", message.Id, request.RequiresApproval);
+        logger.LogInformation("AI tool started. Message={MessageId} Tool={Tool} Write={Write}", message.Id,
+            registry.Tools.ContainsKey(request.Name) ? request.Name : "unknown", request.RequiresApproval);
         try
         {
             if (context.Closed || context.Verified)
@@ -109,23 +110,35 @@ public sealed partial class AgentLoop
             Report(new(ToolStage.Running));
             result = await tool.ExecuteAsync(args, context, new InlineProgress<ToolProgress>(Report), ct)
                 .ConfigureAwait(false);
+            if (result.ErrorCode is not null)
+                logger.LogWarning("AI tool failed. Message={MessageId} Tool={Tool} Code={Code}",
+                    message.Id, tool.Name, result.ErrorCode);
         }
         catch (Exception ex)
         {
+            var failure = ex as ToolException;
             auditFailed = ex is ChatException { Error: ChatError.Audit };
             if (ct.IsCancellationRequested && decision == ApprovalDecision.Blocked)
                 decision = ApprovalDecision.Cancelled;
             result = ToolResult.Failure(ct.IsCancellationRequested ? "cancelled" : ex switch
             {
-                ToolException failure => failure.Code,
+                ToolException failureCode => failureCode.Code,
                 JsonException => "invalid_arguments",
                 DuplicateGameInstanceNameException or InstanceInstallNameConflictException => "duplicate_instance",
                 ResourceDependencyInstallException => "dependency_failed",
                 ChatException { Error: ChatError.Audit } => "audit_unavailable",
                 _ => "tool_failed"
             });
-            logger.LogWarning("AI tool failed. Message={MessageId} Code={Code} Details={Details}",
-                message.Id, result.ErrorCode, SafeExceptionLog.Format(ex, includeStack: result.ErrorCode == "tool_failed"));
+            if (!ct.IsCancellationRequested && failure?.Detail is { } detail && result.ErrorCode is not null)
+                result = ToolResult.FailureWithDetails(result.ErrorCode, detail);
+            // Invalid arguments fail before the resolver can clear the previous selection.
+            if (request.Name == "resolve_target_versions" && result.ErrorCode is "invalid_arguments" or "unsupported_loader")
+                context.ClearTarget();
+            var detailLog = failure?.Detail is { } logged
+                ? AgentPrompt.Limit(SensitiveLogText.Redact(JsonSerializer.Serialize(logged, AgentPrompt.Json)), 512)
+                : null;
+            logger.LogWarning("AI tool failed. Message={MessageId} Code={Code} FailureDetail={FailureDetail} Details={Details}",
+                message.Id, result.ErrorCode, detailLog, SafeExceptionLog.Format(ex, includeStack: result.ErrorCode == "tool_failed"));
         }
         finally
         {
@@ -201,14 +214,24 @@ public sealed partial class AgentLoop
         {
             if (!seen.Add(item.Name) || !allowed.TryGetProperty(item.Name, out var field))
                 throw new ToolException("invalid_arguments");
-            if (field.GetProperty("type").GetString() == "array")
+            if (field.GetProperty("type").GetString() == "integer")
             {
-                if (item.Value.ValueKind != JsonValueKind.Array || item.Value.GetArrayLength() > 32 ||
-                    item.Value.EnumerateArray().Any(element => !ValidString(element)))
+                if (item.Value.ValueKind != JsonValueKind.Number || !item.Value.TryGetInt32(out var number) ||
+                    number < field.GetProperty("minimum").GetInt32() || number > field.GetProperty("maximum").GetInt32())
+                    throw new ToolException("invalid_arguments");
+            }
+            else if (field.GetProperty("type").GetString() == "array")
+            {
+                if (item.Value.ValueKind != JsonValueKind.Array || item.Value.GetArrayLength() > field.GetProperty("maxItems").GetInt32() ||
+                    item.Value.EnumerateArray().Any(element => !ValidString(element)) ||
+                    item.Value.EnumerateArray().Select(element => element.GetString()).Distinct().Count() != item.Value.GetArrayLength())
                     throw new ToolException("invalid_arguments");
             }
             else if (!ValidString(item.Value))
                 throw new ToolException("invalid_arguments");
+            else if (field.TryGetProperty("enum", out var values) &&
+                !values.EnumerateArray().Any(value => value.GetString() == item.Value.GetString()))
+                throw new ToolException(item.Name == "loader" ? "unsupported_loader" : "invalid_arguments");
         }
         if (schema.GetProperty("required").EnumerateArray().Any(field => !seen.Contains(field.GetString()!)))
             throw new ToolException("missing_arguments");
@@ -225,7 +248,8 @@ public sealed partial class AgentLoop
         {
             fields[item.Name] = item.Name switch
             {
-                "instanceName" or "versionId" or "projectId" => item.Value.GetString()!,
+                "instanceName" or "versionId" or "projectId" or "loader" or "type" => item.Value.GetString()!,
+                "limit" or "offset" => item.Value.GetInt32(),
                 "versionIds" => item.Value.GetArrayLength(),
                 "query" => item.Value.GetString()!.Length,
                 _ => "<redacted>"
@@ -289,9 +313,10 @@ public sealed partial class AgentLoop
     }
 }
 
-internal sealed class ToolException(string code) : Exception(code)
+internal sealed class ToolException(string code, object? detail = null) : Exception(code)
 {
     internal string Code { get; } = code;
+    internal object? Detail { get; } = detail;
 }
 
 internal sealed class InlineProgress<T>(Action<T> report) : IProgress<T>

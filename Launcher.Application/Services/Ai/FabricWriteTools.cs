@@ -11,11 +11,12 @@ using Launcher.Domain.Models.Ai;
 namespace Launcher.Application.Services.Ai;
 
 public sealed class CreateInstanceTool(IGameInstanceService instances, ISettingsService settings, IModService mods)
-    : FabricTool("create_instance",
-        "After presenting a visible plan, create a NEW instance with the resolved versions and Fabric API. " +
-        "versionIds contains ONLY mod latestCompatibleId values from get_mod_versions. Exclude Minecraft, Loader and API. " +
-        "This function requests approval and waits for the user.",
-        true, "instanceName", "versionIds")
+    : AgentTool("create_instance",
+        "Present the active planLine on its own line, instance name and each mod title + exact version number, " +
+        "then request approval for a NEW instance. versionIds contains only selected mod IDs from get_mod_versions. " +
+        "Exclude Minecraft, loader and bundled API.",
+        true, Text("instanceName"), new ToolField("versionIds",
+            new { type = "array", items = new { type = "string" }, maxItems = 32, uniqueItems = true }))
 {
     public override ToolPreview Preview(JsonElement args, AgentToolContext context)
     {
@@ -30,17 +31,30 @@ public sealed class CreateInstanceTool(IGameInstanceService instances, ISettings
         if (context.Instances.Any(instance => string.Equals(instance.Name, name, StringComparison.OrdinalIgnoreCase)
             || string.Equals(instance.VersionName, name, StringComparison.OrdinalIgnoreCase)))
             throw new ToolException("duplicate_instance");
-        if (!context.ProposedPlan.Contains(name, StringComparison.OrdinalIgnoreCase) || !context.HasVersions(context.ProposedPlan))
-            throw new ToolException("present_visible_plan_first");
+        if (context.ProposedPlan is not { } plan)
+            throw new ToolException("present_visible_plan_first", new { reason = "plan_not_presented" });
+        if (plan.TargetId != target.TargetId || !context.HasVersions(plan.Text))
+            throw new ToolException("present_visible_plan_first",
+                new { reason = "plan_target_line_missing", expectedPlanLine = target.PlanLine });
+        if (!plan.Text.Contains(name, StringComparison.OrdinalIgnoreCase))
+            throw new ToolException("present_visible_plan_first",
+                new { reason = "plan_missing_instance_name", instanceName = name });
 
         var planned = Choices(args, context);
-        if (planned.Any(c => !context.ProposedPlan.Contains(c.Project.Title, StringComparison.OrdinalIgnoreCase)))
-            throw new ToolException("present_visible_plan_first");
+        var missing = planned.Where(c => !VisiblePlanMatcher.ContainsLabel(plan.Text, c.Label))
+            .Select(c => c.Label).ToArray();
+        if (missing.Length > 0)
+            throw new ToolException("present_visible_plan_first",
+                new { reason = "plan_missing_mod_label", missing });
         if (planned.Select(c => c.Project.ProjectId).Distinct().Count() != planned.Length ||
             planned.Select(c => c.Version.FileName).Distinct(StringComparer.OrdinalIgnoreCase).Count() != planned.Length)
             throw new ToolException("duplicate_mod");
-        return new(name, target.Minecraft, target.Loader, target.Api.VersionNumber,
-            PlannedMods: planned.Select(c => $"{c.Project.Title} {c.Version.VersionNumber}").ToArray());
+        if (planned.Any(c => target.IsFabricApi(c.Project)))
+            throw new ToolException("select_fabric_api_in_target");
+        if (target.Api is null && planned.Any(c => c.Version.RequiredDependencies.Any(d => target.IsFabricApi(d.Project))))
+            throw new ToolException("fabric_api_disabled");
+        return new(name, target.Minecraft, target.LoaderVersion, target.Api?.VersionNumber,
+            PlannedMods: planned.Select(c => c.Label).ToArray(), LoaderKind: target.LoaderKind);
     }
 
     private static ModChoice[] Choices(JsonElement args, AgentToolContext context) =>
@@ -54,10 +68,10 @@ public sealed class CreateInstanceTool(IGameInstanceService instances, ISettings
         var preview = Preview(args, context);
         var target = Target(context);
         var prefs = await settings.LoadAsync(cancellationToken);
-        var instance = await instances.CreateInstanceAsync(target.Minecraft, LoaderKind.Fabric, target.Loader,
+        var instance = await instances.CreateInstanceAsync(target.Minecraft, target.LoaderKind, target.LoaderVersion,
             preview.InstanceName, new InlineProgress<LauncherProgress>(p => progress.Report(new(ToolStage.Installing, p.Percent))),
             cancellationToken, prefs.DownloadSourcePreference, prefs.DownloadSpeedLimitMbPerSecond,
-            installFabricApi: true, fabricApiVersionId: target.Api.VersionId);
+            installFabricApi: target.Api is not null, fabricApiVersionId: target.Api?.VersionId);
 
         // Only the instance returned by this call can be rolled back. Never resolve a deletion by model-provided name.
         context.Created = instance;
@@ -71,22 +85,23 @@ public sealed class CreateInstanceTool(IGameInstanceService instances, ISettings
             context.Plan.Add(choice.Version.VersionId, choice);
         var initial = await mods.GetModsAsync(instance, cancellationToken);
         context.ExpectedFiles.UnionWith(initial.Where(m => m.IsEnabled).Select(m => m.FileName));
-        if (context.ExpectedFiles.Count == 0)
+        if (target.Api is not null && context.ExpectedFiles.Count == 0)
             throw new ToolException("fabric_api_missing");
 
         return ToolResult.Success(new
         {
-            created = instance.Name, target.Minecraft, target.Loader, fabricApi = target.Api.VersionNumber,
+            created = instance.Name, target = target.Details,
             files = context.ExpectedFiles, pending = context.RemainingVersionIds
-        }, new(instance.Name, initial.Select(m => $"{m.FileName} {target.Api.VersionNumber}").ToArray()));
+        }, new(instance.Name, initial.Select(m => target.Api is null
+            ? m.FileName : $"{m.FileName} {target.Api.VersionNumber}").ToArray()));
     }
 }
 
 public sealed class InstallModTool(IGameInstanceService instances, ISettingsService settings, IModService mods,
     IResourceCatalogService catalog, IResourceDependencyPlanningService dependencies)
-    : FabricTool("install_mod",
+    : AgentTool("install_mod",
         "Install one planned versionId on the instance just created. Required dependencies are added automatically.",
-        true, "instanceName", "versionId")
+        true, Text("instanceName"), Text("versionId"))
 {
     public override ToolPreview Preview(JsonElement args, AgentToolContext context)
     {
@@ -125,10 +140,26 @@ public sealed class InstallModTool(IGameInstanceService instances, ISettingsServ
 
         progress.Report(new(ToolStage.Dependencies));
         var plan = await dependencies.CreatePlanAsync(version, instance, cancellationToken);
-        if (plan.MissingDependencies.Count > 0)
+        // The general dependency planner can recommend newer releases. An explicitly
+        // selected project is already handled by creation or its own approved install.
+        var target = Target(context);
+        var automaticDependencies = plan.MissingDependencies.Where(candidate =>
+        {
+            var dependency = candidate.Dependency;
+            var project = dependency.Project;
+            var selected = target.IsFabricApi(project)
+                ? target.Api?.VersionId ?? throw new ToolException("fabric_api_disabled")
+                : context.Plan.Values.FirstOrDefault(c => c.Project.ProjectId == project.ProjectId)?.Version.VersionId;
+            if (selected is null)
+                return true;
+            if (!string.IsNullOrEmpty(dependency.VersionId) && dependency.VersionId != selected)
+                throw new ToolException("dependency_version_conflict");
+            return false;
+        }).ToArray();
+        if (automaticDependencies.Length > 0)
         {
             await EnsureCurrentAsync(instances, settings, instance, cancellationToken);
-            await dependencies.InstallRequiredDependenciesAsync(plan.MissingDependencies, instance,
+            await dependencies.InstallRequiredDependenciesAsync(automaticDependencies, instance,
                 cancellationToken: cancellationToken);
         }
 
@@ -146,6 +177,9 @@ public sealed class InstallModTool(IGameInstanceService instances, ISettingsServ
             throw new ToolException("mod_file_missing");
 
         var added = enabled.Where(m => !present.Contains(m.FileName)).ToArray();
+        // A transitive dependency may have introduced another API file behind the planner.
+        if (target.LoaderKind == LoaderKind.Fabric && added.Any(m => m.ModId == "fabric-api"))
+            throw new ToolException(target.Api is null ? "fabric_api_disabled" : "fabric_api_version_conflict");
         context.ExpectedFiles.UnionWith(added.Select(m => m.FileName));
         context.Installed.Add(version.VersionId);
         var automatic = added.Where(m => !m.FileName.Equals(version.FileName, StringComparison.OrdinalIgnoreCase))

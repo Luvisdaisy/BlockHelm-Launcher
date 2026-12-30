@@ -361,6 +361,8 @@ public static class Strings
     public static string Ai_RollbackFailed => Get(nameof(Ai_RollbackFailed));
     public static string Ai_VerifiedFiles => Get(nameof(Ai_VerifiedFiles));
     public static string Ai_ReadVersions => Get(nameof(Ai_ReadVersions));
+    public static string Ai_ListMinecraftVersions => Get(nameof(Ai_ListMinecraftVersions));
+    public static string Ai_ReadLoaderVersions => Get(nameof(Ai_ReadLoaderVersions));
     public static string Ai_ReadInstances => Get(nameof(Ai_ReadInstances));
     public static string Ai_SearchMods => Get(nameof(Ai_SearchMods));
     public static string Ai_ReadModVersions => Get(nameof(Ai_ReadModVersions));
@@ -382,8 +384,14 @@ public static class Strings
     public static string Ai_Verifying => Get(nameof(Ai_Verifying));
     public static string Ai_Completed => Get(nameof(Ai_Completed));
     public static string Ai_Failed => Get(nameof(Ai_Failed));
+    public static string Ai_ToolStepsCompleted => Get(nameof(Ai_ToolStepsCompleted));
+    public static string Ai_ToolStepsStatus => Get(nameof(Ai_ToolStepsStatus));
+    public static string Ai_ToolStepSeparator => Get(nameof(Ai_ToolStepSeparator));
+    public static string Ai_ToolStep => Get(nameof(Ai_ToolStep));
     public static string Ai_Details => Get(nameof(Ai_Details));
     public static string Ai_CreatePreview => Get(nameof(Ai_CreatePreview));
+    public static string Ai_ApiPreview => Get(nameof(Ai_ApiPreview));
+    public static string Ai_ModTarget => Get(nameof(Ai_ModTarget));
     public static string Ai_ModPreview => Get(nameof(Ai_ModPreview));
     public static string Ai_ByteSize => Get(nameof(Ai_ByteSize));
     public static string Ai_UnknownSize => Get(nameof(Ai_UnknownSize));
@@ -456,6 +464,7 @@ public static class Strings
     public static string Ai_RateLimited => Get(nameof(Ai_RateLimited));
     public static string Ai_NetworkError => Get(nameof(Ai_NetworkError));
     public static string Ai_OutputLimit => Get(nameof(Ai_OutputLimit));
+    public static string Ai_ContextLimit => Get(nameof(Ai_ContextLimit));
     public static string Ai_InvalidResponse => Get(nameof(Ai_InvalidResponse));
     public static string Ai_StorageError => Get(nameof(Ai_StorageError));
     public static string Ai_HistoryError => Get(nameof(Ai_HistoryError));

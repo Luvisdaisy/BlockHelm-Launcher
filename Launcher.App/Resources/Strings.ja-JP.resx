@@ -773,8 +773,8 @@
   <data name="Ai_Usage" xml:space="preserve"><value>入力 {0} · 出力 {1} · 合計 {2} トークン</value></data>
   <data name="Ai_TotalTokens" xml:space="preserve"><value>合計 {0} トークン</value></data>
   <data name="Ai_SessionTokens" xml:space="preserve"><value>会話の報告済みトークン数 {0}</value></data>
-  <data name="Ai_SuggestPlan" xml:space="preserve"><value>低スペック PC 向けの軽量 Fabric Mod と対応バージョンを、インストールせずに提案して</value></data>
-  <data name="Ai_SuggestMods" xml:space="preserve"><value>最新の Fabric に軽量化・便利系 Mod を入れて</value></data>
+  <data name="Ai_SuggestPlan" xml:space="preserve"><value>低スペック PC 向けの軽量 Mod と対応バージョンを、インストールせずに提案して</value></data>
+  <data name="Ai_SuggestMods" xml:space="preserve"><value>軽量化・便利系 Mod を含むインスタンスを作成して</value></data>
   <data name="Ai_SuggestMemory" xml:space="preserve"><value>モッドパックのメモリ割り当てはどれくらい？</value></data>
   <data name="Ai_SuggestWorld" xml:space="preserve"><value>更新前にワールドをバックアップするには？</value></data>
   <data name="Ai_Scope" xml:space="preserve"><value>プランの表示後、作成と導入の許可を求めます。中止・失敗時は今回作成したインスタンスのみ削除を試みます。</value></data>
@@ -786,12 +786,14 @@
   <data name="Ai_RolledBack" xml:space="preserve"><value>新規インスタンス「{0}」をロールバックしました。</value></data>
   <data name="Ai_RollbackFailed" xml:space="preserve"><value>手動での対応が必要です。「{0}」を安全に削除できませんでした。インスタンス一覧で残ったファイルを確認してから、必要に応じて削除してください。</value></data>
   <data name="Ai_VerifiedFiles" xml:space="preserve"><value>インストールを確認しました。インスタンスと有効な Mod ファイルの一覧です。</value></data>
-  <data name="Ai_ReadVersions" xml:space="preserve"><value>最新の安定版を確認</value></data>
+  <data name="Ai_ReadVersions" xml:space="preserve"><value>対象バージョンを確定</value></data>
+  <data name="Ai_ListMinecraftVersions" xml:space="preserve"><value>Minecraft のバージョンを検索</value></data>
+  <data name="Ai_ReadLoaderVersions" xml:space="preserve"><value>ローダーと API のバージョンを確認</value></data>
   <data name="Ai_ReadInstances" xml:space="preserve"><value>既存のインスタンスを確認</value></data>
   <data name="Ai_SearchMods" xml:space="preserve"><value>Mod を検索</value></data>
   <data name="Ai_ReadModVersions" xml:space="preserve"><value>対応バージョンを確認</value></data>
   <data name="Ai_ReadMods" xml:space="preserve"><value>導入済み Mod を確認</value></data>
-  <data name="Ai_CreateInstance" xml:space="preserve"><value>Fabric インスタンスを作成</value></data>
+  <data name="Ai_CreateInstance" xml:space="preserve"><value>ゲームインスタンスを作成</value></data>
   <data name="Ai_InstallMod" xml:space="preserve"><value>Mod と必須依存関係を導入</value></data>
   <data name="Ai_UnknownTool" xml:space="preserve"><value>不明なツール</value></data>
   <data name="Ai_Approval" xml:space="preserve"><value>承認待ち</value></data>
@@ -808,8 +810,14 @@
   <data name="Ai_Verifying" xml:space="preserve"><value>検証中</value></data>
   <data name="Ai_Completed" xml:space="preserve"><value>完了</value></data>
   <data name="Ai_Failed" xml:space="preserve"><value>失敗</value></data>
+  <data name="Ai_ToolStepsCompleted" xml:space="preserve"><value>{0} 件の操作を実行：{1}</value></data>
+  <data name="Ai_ToolStepsStatus" xml:space="preserve"><value>操作 {0} 件 · {1}</value></data>
+  <data name="Ai_ToolStepSeparator" xml:space="preserve"><value>、</value></data>
+  <data name="Ai_ToolStep" xml:space="preserve"><value>{0} · {1}</value></data>
   <data name="Ai_Details" xml:space="preserve"><value>詳細</value></data>
-  <data name="Ai_CreatePreview" xml:space="preserve"><value>{0} · Minecraft {1} · Fabric {2} · Fabric API {3}</value></data>
+  <data name="Ai_CreatePreview" xml:space="preserve"><value>{0} · Minecraft {1} · {2}</value></data>
+  <data name="Ai_ApiPreview" xml:space="preserve"><value>{0} · Fabric API {1}</value></data>
+  <data name="Ai_ModTarget" xml:space="preserve"><value>{0} · {1} {2}</value></data>
   <data name="Ai_ModPreview" xml:space="preserve"><value>{0} · {1} {2} · {3}</value></data>
   <data name="Ai_ByteSize" xml:space="preserve"><value>{0:N0} バイト</value></data>
   <data name="Ai_UnknownSize" xml:space="preserve"><value>サイズ不明</value></data>
@@ -865,7 +873,7 @@
   <data name="Ai_Storage" xml:space="preserve"><value>会話は %APPDATA%\BHL\ai\sessions に保存されます。キーは同期されません。</value></data>
   <data name="Ai_LoadError" xml:space="preserve"><value>AI 設定を読み込めません。ファイルと権限を確認してください。</value></data>
   <data name="Ai_Settings" xml:space="preserve"><value>モデル設定</value></data>
-  <data name="Ai_ProviderLocal" xml:space="preserve"><value>Ollama</value></data>
+  <data name="Ai_ProviderLocal" xml:space="preserve"><value>Unsloth</value></data>
   <data name="Ai_ProviderOpenAi" xml:space="preserve"><value>OpenAI 互換</value></data>
   <data name="Ai_BaseUrl" xml:space="preserve"><value>ベース URL</value></data>
   <data name="Ai_Key" xml:space="preserve"><value>API キー（任意）</value></data>
@@ -882,6 +890,7 @@
   <data name="Ai_RateLimited" xml:space="preserve"><value>利用上限に達しました。しばらくしてから再試行してください。</value></data>
   <data name="Ai_NetworkError" xml:space="preserve"><value>接続とモデルサービスの状態を確認してください。</value></data>
   <data name="Ai_OutputLimit" xml:space="preserve"><value>出力上限に達しました。上限を引き上げるか、質問を短くして再試行してください。</value></data>
+  <data name="Ai_ContextLimit" xml:space="preserve"><value>会話のコンテキストがモデルの上限を超えています。新しい会話を開始するか、内容を短くして再試行してください。</value></data>
   <data name="Ai_InvalidResponse" xml:space="preserve"><value>応答が空か途中で切れました。再試行するか、サービスの互換性を確認してください。</value></data>
   <data name="Ai_StorageError" xml:space="preserve"><value>会話を完全に保存できませんでした。重要な内容をコピーし、空き容量と権限を確認してください。</value></data>
   <data name="Ai_HistoryError" xml:space="preserve"><value>履歴を読み込めません。ファイルとアクセス権を確認してください。</value></data>

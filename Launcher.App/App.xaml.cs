@@ -146,7 +146,10 @@ public partial class App : System.Windows.Application
             services.AddSingleton<IChatEndpointResolver>(provider => provider.GetRequiredService<DpapiChatConfigurationStore>());
             services.AddSingleton<IChatSessionStore, JsonlChatSessionStore>();
             services.AddSingleton<ILlmClient, OpenAiStreamingClient>();
-            services.AddSingleton<IAgentTool, LatestVersionsTool>();
+            services.AddSingleton<TargetVersionCatalog>();
+            services.AddSingleton<IAgentTool, ListMinecraftVersionsTool>();
+            services.AddSingleton<IAgentTool, GetLoaderVersionsTool>();
+            services.AddSingleton<IAgentTool, ResolveTargetVersionsTool>();
             services.AddSingleton<IAgentTool, ListInstancesTool>();
             services.AddSingleton<IAgentTool, SearchModsTool>();
             services.AddSingleton<IAgentTool, ModVersionsTool>();

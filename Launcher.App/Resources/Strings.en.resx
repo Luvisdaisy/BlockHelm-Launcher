@@ -773,8 +773,8 @@
   <data name="Ai_Usage" xml:space="preserve"><value>{0} input · {1} output · {2} tokens total</value></data>
   <data name="Ai_TotalTokens" xml:space="preserve"><value>{0} tokens total</value></data>
   <data name="Ai_SessionTokens" xml:space="preserve"><value>{0} tokens reported in chat</value></data>
-  <data name="Ai_SuggestPlan" xml:space="preserve"><value>Suggest lightweight Fabric mods for a low-end PC. List compatible versions without installing.</value></data>
-  <data name="Ai_SuggestMods" xml:space="preserve"><value>Create an optimized Fabric instance with quality-of-life mods</value></data>
+  <data name="Ai_SuggestPlan" xml:space="preserve"><value>Suggest lightweight mods for a low-end PC. List compatible versions without installing.</value></data>
+  <data name="Ai_SuggestMods" xml:space="preserve"><value>Create an instance with performance and quality-of-life mods</value></data>
   <data name="Ai_SuggestMemory" xml:space="preserve"><value>How much memory should I give a modpack?</value></data>
   <data name="Ai_SuggestWorld" xml:space="preserve"><value>How do I back up a world before updating?</value></data>
   <data name="Ai_Scope" xml:space="preserve"><value>Review the plan before approving changes. On cancellation or failure, Blocker tries to remove only the newly created instance.</value></data>
@@ -786,12 +786,14 @@
   <data name="Ai_RolledBack" xml:space="preserve"><value>Rolled back the new instance “{0}”.</value></data>
   <data name="Ai_RollbackFailed" xml:space="preserve"><value>Manual action required. Could not safely roll back “{0}”. Check the instance list and review any remaining files before removing them.</value></data>
   <data name="Ai_VerifiedFiles" xml:space="preserve"><value>Installation verified. The instance and its enabled mod files are listed below.</value></data>
-  <data name="Ai_ReadVersions" xml:space="preserve"><value>Check latest stable versions</value></data>
+  <data name="Ai_ReadVersions" xml:space="preserve"><value>Resolve target versions</value></data>
+  <data name="Ai_ListMinecraftVersions" xml:space="preserve"><value>List Minecraft versions</value></data>
+  <data name="Ai_ReadLoaderVersions" xml:space="preserve"><value>Check loader and API versions</value></data>
   <data name="Ai_ReadInstances" xml:space="preserve"><value>Check existing instances</value></data>
   <data name="Ai_SearchMods" xml:space="preserve"><value>Search mods</value></data>
   <data name="Ai_ReadModVersions" xml:space="preserve"><value>Find compatible releases</value></data>
   <data name="Ai_ReadMods" xml:space="preserve"><value>Check installed mods</value></data>
-  <data name="Ai_CreateInstance" xml:space="preserve"><value>Create Fabric instance</value></data>
+  <data name="Ai_CreateInstance" xml:space="preserve"><value>Create game instance</value></data>
   <data name="Ai_InstallMod" xml:space="preserve"><value>Install mod and requirements</value></data>
   <data name="Ai_UnknownTool" xml:space="preserve"><value>Unknown tool</value></data>
   <data name="Ai_Approval" xml:space="preserve"><value>Approval needed</value></data>
@@ -808,8 +810,14 @@
   <data name="Ai_Verifying" xml:space="preserve"><value>Verifying</value></data>
   <data name="Ai_Completed" xml:space="preserve"><value>Completed</value></data>
   <data name="Ai_Failed" xml:space="preserve"><value>Failed</value></data>
+  <data name="Ai_ToolStepsCompleted" xml:space="preserve"><value>Actions completed ({0}) · {1}</value></data>
+  <data name="Ai_ToolStepsStatus" xml:space="preserve"><value>Actions ({0}) · {1}</value></data>
+  <data name="Ai_ToolStepSeparator" xml:space="preserve"><value>, </value></data>
+  <data name="Ai_ToolStep" xml:space="preserve"><value>{0} · {1}</value></data>
   <data name="Ai_Details" xml:space="preserve"><value>Details</value></data>
-  <data name="Ai_CreatePreview" xml:space="preserve"><value>{0} · Minecraft {1} · Fabric {2} · Fabric API {3}</value></data>
+  <data name="Ai_CreatePreview" xml:space="preserve"><value>{0} · Minecraft {1} · {2}</value></data>
+  <data name="Ai_ApiPreview" xml:space="preserve"><value>{0} · Fabric API {1}</value></data>
+  <data name="Ai_ModTarget" xml:space="preserve"><value>{0} · {1} {2}</value></data>
   <data name="Ai_ModPreview" xml:space="preserve"><value>{0} · {1} {2} · {3}</value></data>
   <data name="Ai_ByteSize" xml:space="preserve"><value>{0:N0} bytes</value></data>
   <data name="Ai_UnknownSize" xml:space="preserve"><value>Size unknown</value></data>
@@ -865,7 +873,7 @@
   <data name="Ai_Storage" xml:space="preserve"><value>Chats are in %APPDATA%\BHL\ai\sessions. The launcher never syncs keys.</value></data>
   <data name="Ai_LoadError" xml:space="preserve"><value>Could not read AI settings. Check the configuration file and permissions.</value></data>
   <data name="Ai_Settings" xml:space="preserve"><value>Model settings</value></data>
-  <data name="Ai_ProviderLocal" xml:space="preserve"><value>Ollama</value></data>
+  <data name="Ai_ProviderLocal" xml:space="preserve"><value>Unsloth</value></data>
   <data name="Ai_ProviderOpenAi" xml:space="preserve"><value>OpenAI compatible</value></data>
   <data name="Ai_BaseUrl" xml:space="preserve"><value>Base URL</value></data>
   <data name="Ai_Key" xml:space="preserve"><value>API key (optional)</value></data>
@@ -882,6 +890,7 @@
   <data name="Ai_RateLimited" xml:space="preserve"><value>Rate or quota limit reached. Try again later.</value></data>
   <data name="Ai_NetworkError" xml:space="preserve"><value>Request failed. Check your connection and model service.</value></data>
   <data name="Ai_OutputLimit" xml:space="preserve"><value>The reply reached the output limit. Raise the limit or shorten your prompt and try again.</value></data>
+  <data name="Ai_ContextLimit" xml:space="preserve"><value>The conversation exceeds the model's context limit. Start a new chat or shorten the content and try again.</value></data>
   <data name="Ai_InvalidResponse" xml:space="preserve"><value>Empty or interrupted response. Retry or check service compatibility.</value></data>
   <data name="Ai_StorageError" xml:space="preserve"><value>Chat not fully saved. Copy important text and check disk space and permissions.</value></data>
   <data name="Ai_HistoryError" xml:space="preserve"><value>Couldn’t load chat history. Check files and permissions.</value></data>

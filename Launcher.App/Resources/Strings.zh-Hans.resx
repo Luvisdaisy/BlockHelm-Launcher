@@ -277,8 +277,8 @@
   <data name="Ai_Usage" xml:space="preserve"><value>输入 {0} · 输出 {1} · 共 {2} tokens</value></data>
   <data name="Ai_TotalTokens" xml:space="preserve"><value>共 {0} tokens</value></data>
   <data name="Ai_SessionTokens" xml:space="preserve"><value>会话已报告 {0} tokens</value></data>
-  <data name="Ai_SuggestPlan" xml:space="preserve"><value>为低配电脑推荐轻量 Fabric 模组，列出兼容版本，先不安装</value></data>
-  <data name="Ai_SuggestMods" xml:space="preserve"><value>创建最新 Fabric 实例，加入性能优化和便利模组</value></data>
+  <data name="Ai_SuggestPlan" xml:space="preserve"><value>为低配电脑推荐轻量模组，列出兼容版本，先不安装</value></data>
+  <data name="Ai_SuggestMods" xml:space="preserve"><value>创建一个包含性能优化和便利模组的实例</value></data>
   <data name="Ai_SuggestMemory" xml:space="preserve"><value>玩整合包时，怎么分配内存？</value></data>
   <data name="Ai_SuggestWorld" xml:space="preserve"><value>升级游戏前，如何备份存档？</value></data>
   <data name="Ai_Scope" xml:space="preserve"><value>会先展示方案，再申请创建和安装权限。取消或失败时会尝试回滚本次新建的实例。</value></data>
@@ -290,12 +290,14 @@
   <data name="Ai_RolledBack" xml:space="preserve"><value>已回滚本次新建的实例「{0}」。</value></data>
   <data name="Ai_RollbackFailed" xml:space="preserve"><value>需人工处理：无法安全回滚「{0}」。请在实例列表中核对残留内容，确认无误后再手动清理。</value></data>
   <data name="Ai_VerifiedFiles" xml:space="preserve"><value>安装已核验。实例及已启用的模组文件如下</value></data>
-  <data name="Ai_ReadVersions" xml:space="preserve"><value>查询最新稳定版本</value></data>
+  <data name="Ai_ReadVersions" xml:space="preserve"><value>解析目标版本</value></data>
+  <data name="Ai_ListMinecraftVersions" xml:space="preserve"><value>查询 Minecraft 版本</value></data>
+  <data name="Ai_ReadLoaderVersions" xml:space="preserve"><value>查询加载器及配套版本</value></data>
   <data name="Ai_ReadInstances" xml:space="preserve"><value>检查已有实例</value></data>
   <data name="Ai_SearchMods" xml:space="preserve"><value>搜索模组</value></data>
   <data name="Ai_ReadModVersions" xml:space="preserve"><value>查找兼容版本</value></data>
   <data name="Ai_ReadMods" xml:space="preserve"><value>核对已安装模组</value></data>
-  <data name="Ai_CreateInstance" xml:space="preserve"><value>创建 Fabric 实例</value></data>
+  <data name="Ai_CreateInstance" xml:space="preserve"><value>创建游戏实例</value></data>
   <data name="Ai_InstallMod" xml:space="preserve"><value>安装模组及必需依赖</value></data>
   <data name="Ai_UnknownTool" xml:space="preserve"><value>未知工具</value></data>
   <data name="Ai_Approval" xml:space="preserve"><value>等待审批</value></data>
@@ -312,8 +314,14 @@
   <data name="Ai_Verifying" xml:space="preserve"><value>正在校验</value></data>
   <data name="Ai_Completed" xml:space="preserve"><value>已完成</value></data>
   <data name="Ai_Failed" xml:space="preserve"><value>执行失败</value></data>
+  <data name="Ai_ToolStepsCompleted" xml:space="preserve"><value>已执行 {0} 个操作：{1}</value></data>
+  <data name="Ai_ToolStepsStatus" xml:space="preserve"><value>{0} 个操作 · {1}</value></data>
+  <data name="Ai_ToolStepSeparator" xml:space="preserve"><value>、</value></data>
+  <data name="Ai_ToolStep" xml:space="preserve"><value>{0} · {1}</value></data>
   <data name="Ai_Details" xml:space="preserve"><value>详情</value></data>
-  <data name="Ai_CreatePreview" xml:space="preserve"><value>{0} · Minecraft {1} · Fabric {2} · Fabric API {3}</value></data>
+  <data name="Ai_CreatePreview" xml:space="preserve"><value>{0} · Minecraft {1} · {2}</value></data>
+  <data name="Ai_ApiPreview" xml:space="preserve"><value>{0} · Fabric API {1}</value></data>
+  <data name="Ai_ModTarget" xml:space="preserve"><value>{0} · {1} {2}</value></data>
   <data name="Ai_ModPreview" xml:space="preserve"><value>{0} · {1} {2} · {3}</value></data>
   <data name="Ai_ByteSize" xml:space="preserve"><value>{0:N0} 字节</value></data>
   <data name="Ai_UnknownSize" xml:space="preserve"><value>大小未知</value></data>
@@ -369,7 +377,7 @@
   <data name="Ai_Storage" xml:space="preserve"><value>会话位于 %APPDATA%\BHL\ai\sessions。启动器不会同步密钥。</value></data>
   <data name="Ai_LoadError" xml:space="preserve"><value>无法读取 AI 设置。请检查配置文件和访问权限后重试。</value></data>
   <data name="Ai_Settings" xml:space="preserve"><value>模型设置</value></data>
-  <data name="Ai_ProviderLocal" xml:space="preserve"><value>Ollama</value></data>
+  <data name="Ai_ProviderLocal" xml:space="preserve"><value>Unsloth</value></data>
   <data name="Ai_ProviderOpenAi" xml:space="preserve"><value>OpenAI 兼容</value></data>
   <data name="Ai_BaseUrl" xml:space="preserve"><value>服务地址 (Base URL)</value></data>
   <data name="Ai_Key" xml:space="preserve"><value>API Key（可选）</value></data>
@@ -386,6 +394,7 @@
   <data name="Ai_RateLimited" xml:space="preserve"><value>请求过于频繁或额度不足，请稍后再试。</value></data>
   <data name="Ai_NetworkError" xml:space="preserve"><value>无法完成请求，请检查网络和模型服务是否正常。</value></data>
   <data name="Ai_OutputLimit" xml:space="preserve"><value>回复已达到输出上限。请提高上限或缩短问题后重试。</value></data>
+  <data name="Ai_ContextLimit" xml:space="preserve"><value>对话上下文超出模型上限，请新建会话或缩短内容后重试。</value></data>
   <data name="Ai_InvalidResponse" xml:space="preserve"><value>回复为空或传输中断，请重试或检查服务兼容性。</value></data>
   <data name="Ai_StorageError" xml:space="preserve"><value>会话未完整保存。请复制重要内容，检查磁盘空间和写入权限。</value></data>
   <data name="Ai_HistoryError" xml:space="preserve"><value>无法读取会话，请检查文件和读取权限。</value></data>

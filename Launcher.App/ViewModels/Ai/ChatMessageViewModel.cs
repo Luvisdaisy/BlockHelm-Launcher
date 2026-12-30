@@ -13,47 +13,105 @@ using Launcher.Domain.Models.Ai;
 
 namespace Launcher.App.ViewModels.Ai;
 
-public sealed class ChatMessageViewModel(ChatMessage message, Func<Guid, ApprovalDecision, bool>? decide = null)
-    : ObservableObject
+public sealed class ChatMessageViewModel : ObservableObject
 {
-    public Guid Id { get; } = message.Id;
-    public bool IsUser { get; } = message.Role == ChatRole.User;
+    private readonly Dictionary<Guid, TokenUsage?> usage = [];
+    private readonly Dictionary<(Guid, int), ChatPartViewModel> bySource = [];
+    public bool IsUser { get; }
     public string Author => IsUser ? Strings.Ai_You : Strings.Page_Ai;
-    private TokenUsage? usage = message.Usage;
-    public string Usage => usage switch
+    public ObservableCollection<ChatPartViewModel> Parts { get; } = [];
+    public bool IsVisible => Parts.Count != 0;
+    public string Usage
     {
-        { Input: { } input, Output: { } output } =>
-            string.Format(Strings.Ai_Usage, input, output, usage.Total),
-        { } counts => string.Format(Strings.Ai_TotalTokens, counts.Total),
-        null => string.Empty
-    };
-    public bool IsTool => message.Role == ChatRole.Tool;
-    public bool RequiresApproval { get; } = message.Parts.Any(p => p.Kind == ChatPartKind.ToolExecution
-        && p.Tool?.RequiresApproval == true);
-    public bool IsCompleted => Parts.Count > 0 && Parts.All(p => p.State is ChatPartState.Done or ChatPartState.Error);
-    public ObservableCollection<ChatPartViewModel> Parts { get; } = new(message.Parts
-        .Where(p => p.Kind != ChatPartKind.ToolCall).Select(p => new ChatPartViewModel(p, message.Id, decide)));
-    public bool IsVisible => Parts.Any(p => p.State != ChatPartState.Done || p.Text.Length > 0
-        || p.Status.Length > 0 || p.ToolCard is not null);
-
-    public void Complete(ChatMessage snapshot)
-    {
-        usage = snapshot.Usage;
-        OnPropertyChanged(nameof(Usage));
-        var index = 0;
-        foreach (var part in snapshot.Parts.Where(p => p.Kind != ChatPartKind.ToolCall))
+        get
         {
-            if (index == Parts.Count)
-                Parts.Add(new(part, Id, decide));
-            else
-                Parts[index].Complete(part);
-            index++;
+            var reported = usage.Values.OfType<TokenUsage>().ToArray();
+            if (reported.Length == 0 || IsUser)
+                return string.Empty;
+            var total = reported.Sum(u => u.Total);
+            return reported.All(u => u.Input.HasValue && u.Output.HasValue)
+                ? string.Format(Strings.Ai_Usage, reported.Sum(u => (long?)u.Input), reported.Sum(u => (long?)u.Output), total)
+                : string.Format(Strings.Ai_TotalTokens, total);
         }
-        OnPropertyChanged(nameof(IsVisible));
+    }
+
+    public ChatMessageViewModel(ChatMessage message, Func<Guid, ApprovalDecision, bool>? decide = null)
+    {
+        IsUser = message.Role == ChatRole.User;
+        Apply(message, decide);
+    }
+
+    internal ChatPartViewModel? Find(Guid messageId, int index) => bySource.GetValueOrDefault((messageId, index));
+
+    internal void Apply(ChatMessage snapshot, Func<Guid, ApprovalDecision, bool>? decide)
+    {
+        if (usage.GetValueOrDefault(snapshot.Id) != snapshot.Usage)
+        {
+            usage[snapshot.Id] = snapshot.Usage;
+            OnPropertyChanged(nameof(Usage));
+        }
+
+        var wasVisible = IsVisible;
+        for (var i = 0; i < snapshot.Parts.Count; i++)
+        {
+            var part = snapshot.Parts[i];
+            if (part.Kind is ChatPartKind.ToolCall or ChatPartKind.Approval)
+                continue;
+
+            var key = (snapshot.Id, i);
+            var item = bySource.GetValueOrDefault(key);
+            if (part.Kind == ChatPartKind.ToolExecution && part.Tool is { } execution)
+            {
+                if (item is null)
+                {
+                    item = Parts.LastOrDefault() is { ToolGroup: not null } group
+                        ? group : new ChatPartViewModel(new ToolGroupViewModel());
+                    bySource.Add(key, item);
+                    if (Parts.LastOrDefault() != item)
+                        Parts.Add(item);
+                }
+                item.ToolGroup!.Apply(key, execution, decide);
+                if (part.Error != ChatError.None)
+                    item.Status = ChatPartViewModel.Describe(part.Error);
+                continue;
+            }
+
+            // Drop the streaming placeholder for a tool-only reply. An exact adjacent
+            // repeat can also occur when the model requests approval for its plan.
+            if (part.Kind == ChatPartKind.Text && part.State == ChatPartState.Done
+                && (string.IsNullOrWhiteSpace(part.Text) || IsRepeatedText(item, part.Text)))
+            {
+                if (item is not null)
+                {
+                    Parts.Remove(item);
+                    bySource.Remove(key);
+                }
+                continue;
+            }
+
+            if (item is null)
+            {
+                item = new ChatPartViewModel();
+                item.Complete(part);
+                bySource.Add(key, item);
+                Parts.Add(item);
+            }
+            else
+                item.Complete(part);
+        }
+        if (wasVisible != IsVisible)
+            OnPropertyChanged(nameof(IsVisible));
+    }
+
+    private bool IsRepeatedText(ChatPartViewModel? current, string text)
+    {
+        var index = current is null ? Parts.Count : Parts.IndexOf(current);
+        return !IsUser && index > 0 && Parts[index - 1] is { State: ChatPartState.Done, Status.Length: 0 } previous
+            && previous.Text.Trim() == text.Trim();
     }
 }
 
-public sealed partial class ChatPartViewModel(ChatPart part, Guid messageId, Func<Guid, ApprovalDecision, bool>? decide)
+public sealed partial class ChatPartViewModel(ToolGroupViewModel? toolGroup = null)
     : ObservableObject
 {
     private static readonly TimeSpan RenderInterval = TimeSpan.FromMilliseconds(100);
@@ -61,16 +119,15 @@ public sealed partial class ChatPartViewModel(ChatPart part, Guid messageId, Fun
     private long lastRender;
 
     [ObservableProperty]
-    private string text = part.Kind == ChatPartKind.Text ? part.Text : string.Empty;
+    private string text = string.Empty;
 
-    public ToolCardViewModel? ToolCard { get; } = part.Tool is { } tool
-        ? new ToolCardViewModel(tool, messageId, decide) : null;
-
-    [ObservableProperty]
-    private ChatPartState state = part.State;
+    public ToolGroupViewModel? ToolGroup { get; } = toolGroup;
 
     [ObservableProperty]
-    private string status = StatusFor(part);
+    private ChatPartState state;
+
+    [ObservableProperty]
+    private string status = string.Empty;
 
     internal void Append(string delta)
     {
@@ -91,19 +148,10 @@ public sealed partial class ChatPartViewModel(ChatPart part, Guid messageId, Fun
         Text = snapshot.Kind == ChatPartKind.Text ? snapshot.Text : string.Empty;
         State = snapshot.State;
         Status = StatusFor(snapshot);
-        if (ToolCard is not null && snapshot.Tool is { } tool)
-            ToolCard.Execution = tool;
     }
 
     private static string StatusFor(ChatPart part) => part.Kind switch
     {
-        ChatPartKind.Approval => part.Approval switch
-        {
-            ApprovalDecision.Once => Strings.Ai_AllowedOnce,
-            ApprovalDecision.Session => Strings.Ai_AllowedSession,
-            ApprovalDecision.Rejected => Strings.Ai_Rejected,
-            _ => Strings.Ai_Cancelled
-        },
         ChatPartKind.Rollback => string.Format(part.Error == ChatError.RolledBack
             ? Strings.Ai_RolledBack : Strings.Ai_RollbackFailed, part.Text),
         ChatPartKind.Verification => Strings.Ai_VerifiedFiles + Environment.NewLine + part.Text,
@@ -126,6 +174,7 @@ public sealed partial class ChatPartViewModel(ChatPart part, Guid messageId, Fun
         ChatError.RateLimited => Strings.Ai_RateLimited,
         ChatError.Storage => Strings.Ai_StorageError,
         ChatError.OutputLimit => Strings.Ai_OutputLimit,
+        ChatError.ContextLimit => Strings.Ai_ContextLimit,
         ChatError.InvalidResponse => Strings.Ai_InvalidResponse,
         _ => Strings.Ai_NetworkError
     };

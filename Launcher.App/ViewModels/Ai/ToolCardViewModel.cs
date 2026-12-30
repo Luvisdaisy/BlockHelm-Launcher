@@ -4,31 +4,76 @@
  * SPDX-License-Identifier: GPL-3.0-only
  */
 
+using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Launcher.App.Resources;
+using Launcher.App.Utilities;
 using Launcher.Domain.Models.Ai;
 
 namespace Launcher.App.ViewModels.Ai;
+
+public sealed partial class ToolGroupViewModel : ObservableObject
+{
+    private readonly Dictionary<(Guid, int), ToolCardViewModel> bySource = [];
+
+    public ObservableCollection<ToolCardViewModel> Steps { get; } = [];
+
+    [ObservableProperty]
+    private bool isExpanded;
+
+    public string Header
+    {
+        get
+        {
+            var current = Steps.FirstOrDefault(s => s.IsActive) ??
+                Steps.LastOrDefault(s => s.Execution.Stage != ToolStage.Completed);
+            return current is null
+                ? string.Format(Strings.Ai_ToolStepsCompleted, Steps.Count,
+                    string.Join(Strings.Ai_ToolStepSeparator, Steps.Select(s => s.Title).Distinct()))
+                : string.Format(Strings.Ai_ToolStepsStatus, Steps.Count, current.Stage);
+        }
+    }
+
+    [RelayCommand]
+    private void Toggle() => IsExpanded = !IsExpanded;
+
+    internal void Apply((Guid MessageId, int Index) key, ToolExecution execution,
+        Func<Guid, ApprovalDecision, bool>? decide)
+    {
+        if (!bySource.TryGetValue(key, out var step))
+        {
+            step = new(execution, key.MessageId, decide);
+            bySource.Add(key, step);
+            Steps.Add(step);
+        }
+        else
+        {
+            if (step.Execution.Stage == execution.Stage && step.Execution.Preview == execution.Preview)
+                return;
+            step.Execution = execution;
+        }
+        IsExpanded = Steps.Any(s => s.IsActive);
+        OnPropertyChanged(nameof(Header));
+    }
+}
 
 public sealed partial class ToolCardViewModel(ToolExecution tool, Guid messageId,
     Func<Guid, ApprovalDecision, bool>? decide) : ObservableObject
 {
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Stage), nameof(Preview), nameof(Details), nameof(ShowProgress), nameof(NeedsApproval))]
+    [NotifyPropertyChangedFor(nameof(Stage), nameof(Summary), nameof(NeedsApproval))]
     private ToolExecution execution = tool;
 
-    [ObservableProperty]
-    private bool isExpanded;
-
+    internal bool IsActive => Execution.Stage is not (ToolStage.Completed or ToolStage.Failed
+        or ToolStage.Cancelled or ToolStage.Rejected);
     public bool NeedsApproval => decide is not null && Execution.Stage == ToolStage.Approval;
-    public bool ShowProgress => Execution.Percent.HasValue;
-    public string Details => string.Join(Environment.NewLine,
-        new[] { Execution.Arguments, Execution.Result, Execution.ErrorCode }.Where(value => !string.IsNullOrWhiteSpace(value)));
 
     public string Title => Execution.Name switch
     {
-        "get_latest_versions" => Strings.Ai_ReadVersions,
+        "get_latest_versions" or "resolve_target_versions" => Strings.Ai_ReadVersions,
+        "list_minecraft_versions" => Strings.Ai_ListMinecraftVersions,
+        "get_loader_versions" => Strings.Ai_ReadLoaderVersions,
         "list_instances" => Strings.Ai_ReadInstances,
         "search_mods" => Strings.Ai_SearchMods,
         "get_mod_versions" => Strings.Ai_ReadModVersions,
@@ -51,25 +96,14 @@ public sealed partial class ToolCardViewModel(ToolExecution tool, Guid messageId
         _ => Strings.Ai_Running
     };
 
-    public string Preview
+    public string Summary
     {
         get
         {
-            if (Execution.Preview is not { } p)
-                return string.Empty;
-            if (!Execution.RequiresApproval)
-                return p.Mod ?? p.InstanceName;
-            if (!string.IsNullOrWhiteSpace(p.Mod))
-                return string.Format(Strings.Ai_ModPreview, p.InstanceName, p.Mod, p.Version,
-                    p.Size is long size ? string.Format(Strings.Ai_ByteSize, size) : Strings.Ai_UnknownSize);
-            var summary = string.Format(Strings.Ai_CreatePreview, p.InstanceName, p.Minecraft, p.Loader, p.FabricApi);
-            return p.PlannedMods is { Length: > 0 } mods
-                ? summary + Environment.NewLine + string.Join(", ", mods) : summary;
+            var target = AiToolTargetFormatter.Format(Execution, NeedsApproval);
+            return string.IsNullOrWhiteSpace(target) ? Title : string.Format(Strings.Ai_ToolStep, Title, target);
         }
     }
-
-    [RelayCommand]
-    private void ToggleDetails() => IsExpanded = !IsExpanded;
 
     [RelayCommand]
     private void AllowOnce() => decide?.Invoke(messageId, ApprovalDecision.Once);

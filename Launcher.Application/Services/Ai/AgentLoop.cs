@@ -17,6 +17,7 @@ public sealed partial class AgentLoop(
 {
     // Enough for a complete search/version/install cycle for each mod, with bounded retries.
     internal const int MaximumSteps = 80;
+    internal const int MaximumPlanRejections = 2;
     private readonly ConcurrentDictionary<Guid, TaskCompletionSource<ApprovalDecision>> pending = new();
     private readonly ConcurrentDictionary<(Guid Session, string Tool), byte> grants = new();
 
@@ -31,6 +32,7 @@ public sealed partial class AgentLoop(
             session.Id, session.Messages.Count);
         var context = new AgentToolContext();
         var disabledReplies = 0;
+        var planRejections = 0;
         publish(new(AgentEventKind.AgentStart));
         var error = ChatError.None;
         ChatMessage? final = null;
@@ -68,7 +70,8 @@ public sealed partial class AgentLoop(
                     logger.LogWarning("AI summary unavailable after verification. Session={SessionId} Error={Error}", session.Id, error);
                     error = ChatError.None;
                     reply = reply with { Parts = [new(ChatPartKind.Verification, ChatPartState.Done,
-                        context.Created!.Name + Environment.NewLine + string.Join(Environment.NewLine, context.ExpectedFiles.Order()))] };
+                        string.Join(Environment.NewLine, [context.Created!.Name, context.Target!.PlanLine,
+                            .. context.Plan.Values.Select(choice => choice.Label), .. context.ExpectedFiles.Order()]))] };
                 }
                 publish(new(AgentEventKind.MessageEnd, reply));
                 // Some models emit the plan as a complete text answer, then need a separate
@@ -83,8 +86,8 @@ public sealed partial class AgentLoop(
                     break;
                 }
 
-                if (context.Instances is not null && context.Created is null && context.HasVersions(reply.Parts[0].Text))
-                    context.ProposedPlan = reply.Parts[0].Text;
+                if (context.Created is null)
+                    context.RecordPlan(reply.Parts[0].Text);
                 context.PlanFollowUp = followUp;
 
                 session = await CommitAsync(session, reply).ConfigureAwait(false);
@@ -97,6 +100,15 @@ public sealed partial class AgentLoop(
                     cancellationToken.ThrowIfCancellationRequested();
                     if (result.Parts[0].Error == ChatError.Audit)
                         throw new ChatException(ChatError.Audit);
+                    if (result.Parts[0].Tool?.ErrorCode == "present_visible_plan_first"
+                        && ++planRejections >= MaximumPlanRejections)
+                    {
+                        // The error detail lets the model fix a real omission once. After that,
+                        // close tools so a repeated identical rejection cannot loop indefinitely.
+                        context.Closed = true;
+                        logger.LogWarning("AI visible plan validation retries exhausted. Session={SessionId} Count={Count}",
+                            session.Id, planRejections);
+                    }
                     if (context.Verified)
                         context.Rollback = null;
                 }
@@ -150,9 +162,7 @@ public sealed partial class AgentLoop(
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var budget = configuration.Provider == ChatProvider.Ollama
-                ? AgentPrompt.OllamaContextCharacters : AgentPrompt.ContextCharacters;
-            var input = AgentPrompt.Build(session, context, registry.Definitions, budget);
+            var input = AgentPrompt.Build(session, context, registry.Definitions);
             reply = reply with { Parts = [reply.Parts[0] with { State = ChatPartState.Streaming }] };
             await ReadReplyAsync(input).ConfigureAwait(false);
             if (calls.Count == 0 && context.Rollback is not null && !context.Verified && !context.Closed)

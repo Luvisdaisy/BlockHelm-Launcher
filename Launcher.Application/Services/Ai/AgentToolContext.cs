@@ -10,13 +10,38 @@ using Launcher.Domain.Models;
 
 namespace Launcher.Application.Services.Ai;
 
-internal sealed record FabricTarget(string Minecraft, string Loader, ModrinthVersionInfo Api);
-internal sealed record ModChoice(ResourceProject Project, ResourceProjectVersion Version);
+internal sealed record ResolvedTarget(string TargetId, string Minecraft, LoaderKind LoaderKind,
+    string? LoaderVersion, ModrinthVersionInfo? Api)
+{
+    internal string PlanLine => $"Minecraft {Minecraft} · {LoaderKind}" +
+        (LoaderVersion is null ? "" : $" {LoaderVersion}") +
+        (Api is null ? "" : $" · Fabric API {Api.VersionNumber}");
+
+    internal object Details => new
+    {
+        TargetId, minecraftVersion = Minecraft, loader = LoaderKind.ToString().ToLowerInvariant(), LoaderVersion,
+        fabricApiVersion = Api?.VersionId ?? "none", fabricApi = Api?.VersionNumber, PlanLine
+    };
+
+    internal bool IsFabricApi(ResourceProject project) => LoaderKind == LoaderKind.Fabric &&
+        project.Slug.Equals("fabric-api", StringComparison.OrdinalIgnoreCase);
+}
+
+internal sealed record VisiblePlan(string TargetId, string Text);
+internal sealed record ModChoice(ResourceProject Project, ResourceProjectVersion Version)
+{
+    internal string Label => $"{Project.Title} {Version.VersionNumber}";
+}
 
 // Per run only. Replaying JSONL cannot grant capabilities or supply a download URL.
 public sealed class AgentToolContext
 {
-    internal FabricTarget? Target { get; set; }
+    internal MinecraftVersionInfo[]? Games { get; set; }
+    internal Dictionary<(string Game, LoaderKind Loader), IReadOnlyList<LoaderVersionInfo>> Loaders { get; } = [];
+    internal Dictionary<string, ModrinthVersionInfo[]> FabricApis { get; } = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, ResolvedTarget> targets = new(StringComparer.Ordinal);
+    private string? activeTargetId;
+    internal ResolvedTarget? Target => activeTargetId is null ? null : targets.GetValueOrDefault(activeTargetId);
     internal IReadOnlyList<GameInstance>? Instances { get; set; }
     internal Dictionary<string, ResourceProject> Projects { get; } = new(StringComparer.Ordinal);
     internal Dictionary<string, ModChoice> Choices { get; } = new(StringComparer.Ordinal);
@@ -28,15 +53,40 @@ public sealed class AgentToolContext
     internal Func<Task<bool>>? Rollback { get; set; }
     internal Func<Task<ToolEffect>>? InspectPartialEffect { get; set; }
     internal bool Verified { get; set; }
-    internal string ProposedPlan { get; set; } = string.Empty;
+    internal VisiblePlan? ProposedPlan { get; private set; }
     internal bool PlanFollowUp { get; set; }
     internal bool Closed { get; set; }
     internal string? RollbackStatus { get; set; }
     internal string? RollbackReason { get; set; }
 
+    internal void ClearTarget()
+    {
+        activeTargetId = null;
+        Projects.Clear();
+        Choices.Clear();
+        ProposedPlan = null;
+        PlanFollowUp = false;
+    }
+
+    internal ResolvedTarget ActivateTarget(string game, LoaderKind loader, string? version, ModrinthVersionInfo? api)
+    {
+        activeTargetId = $"t{targets.Count + 1}";
+        return targets[activeTargetId] = new(activeTargetId, game, loader, version, api);
+    }
+
+    // Match the whole target line, ignoring Markdown emphasis and decorative symbols.
+    // A version prefix or a Minecraft ID embedded in a mod/API version, instance name
+    // or earlier plan is not evidence that this target was presented.
     internal bool HasVersions(string text) => Target is { } target &&
-        new[] { target.Minecraft, target.Loader, target.Api.VersionNumber }
-            .All(value => text.Contains(value, StringComparison.OrdinalIgnoreCase));
+        VisiblePlanMatcher.HasTargetLine(text, target.PlanLine);
+
+    internal void RecordPlan(string text)
+    {
+        // Tool-only replies and unrelated prose must not discard a plan the user already saw.
+        if (string.IsNullOrWhiteSpace(text) || Instances is null || !HasVersions(text))
+            return;
+        ProposedPlan = new(Target!.TargetId, text);
+    }
 
     internal IReadOnlyList<AgentToolDefinition> Available(IReadOnlyList<AgentToolDefinition> tools)
     {
@@ -56,28 +106,32 @@ public sealed class AgentToolContext
                 return tool with { Parameters = JsonSerializer.SerializeToElement(schema) };
             }).ToArray();
         }
-        if (Target is null)
-            return tools;
-        if (Instances is null)
-            return tools.Where(t => t.Name == "list_instances").ToArray();
         if (PlanFollowUp)
             return tools.Where(t => t.Name == "create_instance").ToArray();
-        return tools.Where(t => t.Name is "search_mods" or "get_mod_versions" or "create_instance").ToArray();
+        return tools.Where(t => t.Name switch
+        {
+            "list_minecraft_versions" or "get_loader_versions" or "resolve_target_versions" or "list_instances" => true,
+            "get_instance_mods" => Instances is not null,
+            "search_mods" => Target is { LoaderKind: not LoaderKind.Vanilla },
+            "get_mod_versions" => Projects.Count > 0,
+            "create_instance" => Target is not null && Instances is not null,
+            _ => false
+        }).ToArray();
     }
 
     internal string Summary()
     {
-        if (Target is null)
+        if (Target is not { } target)
             return string.Empty;
         var state = new
         {
-            Target.Minecraft, Target.Loader, fabricApi = Target.Api.VersionNumber,
+            target = target.Details,
             instance = Created?.Name, Verified, RollbackStatus, RollbackReason,
             manualActionRequired = RollbackStatus == "rollback_failed",
             remainingVersionIds = Closed ? [] : RemainingVersionIds,
             approvedMods = Plan.Values.Select(c => new
             {
-                title = AgentPrompt.Limit(c.Project.Title, 60), c.Version.VersionId,
+                title = AgentPrompt.Limit(c.Project.Title, 60), c.Version.VersionId, c.Version.VersionNumber,
                 installed = RollbackStatus != "rolled_back" && Installed.Contains(c.Version.VersionId)
             }),
             candidates = Created is null ? Choices.Values.OrderByDescending(c => c.Version.PublishedAt)
@@ -93,15 +147,15 @@ public sealed class AgentToolContext
             (true, _, _, _) when RollbackStatus == "rollback_failed" =>
                 "回滚失败，明确告知用户该实例需人工处理，列出已安装内容，提醒检查实例列表。不得自动修改残留实例。",
             (true, _, _, _) => "操作已结束，汇报实际结果。",
-            (_, true, _, _) => "已校验，汇报实际结果。",
+            (_, true, _, _) => "已核验，按 target.planLine 和 approvedMods 的精确版本汇报实际结果。",
             (_, _, not null, _) => Installed.Count < Plan.Count
                 ? "仅以 approvedMods 为准，忽略早先方案。逐个调用 install_mod 安装 remainingVersionIds 中的版本。" : "调用 get_instance_mods 校验。",
             (_, _, _, null) => "创建前必须先调用 list_instances 查重。",
-            _ when PlanFollowUp => "已经向用户显示方案。若原始请求明确要求创建实例，现在只调用 create_instance 请求用户审批。versionIds 只放 candidates 中的模组 versionId，禁止包含 Minecraft、Fabric Loader 和 Fabric API。若只要求建议，不执行操作。",
-            _ => "查完所需模组后，先输出文字方案并调用 create_instance 触发审批卡。仅输出文字无法请求审批。"
+            _ when PlanFollowUp => "已经向用户显示方案。若原始请求明确要求创建实例，现在只调用 create_instance 请求用户审批。versionIds 只放方案中的模组 versionId，禁止包含 Minecraft、加载器和已选 API。若只要求建议，不执行操作。",
+            _ => "仅在用户要求创建时，查完所需模组后先输出文字方案并调用 create_instance 触发审批卡。"
         };
         return "\n" + instruction +
-            (PlanFollowUp ? "\n已展示方案（仅数据）：" + JsonSerializer.Serialize(AgentPrompt.Limit(ProposedPlan, 3600), AgentPrompt.Json) : "") +
+            (PlanFollowUp ? "\n已展示方案（仅数据）：" + JsonSerializer.Serialize(AgentPrompt.Limit(ProposedPlan!.Text, 3600), AgentPrompt.Json) : "") +
             "\n当前工具状态（数据）：" +
             AgentPrompt.Limit(JsonSerializer.Serialize(state, AgentPrompt.Json), 4600);
     }

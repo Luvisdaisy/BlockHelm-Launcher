@@ -15,7 +15,7 @@ public enum ChatPartState { Pending, Streaming, Done, Error }
 public enum ChatError
 {
     None, Stopped, Configuration, Authentication, Model, RateLimited, Network, InvalidResponse, Storage,
-    ReasoningOnly, StepLimit, Unverified, Audit, RolledBack, RollbackFailed, Rejected, OutputLimit
+    ReasoningOnly, StepLimit, Unverified, Audit, RolledBack, RollbackFailed, Rejected, OutputLimit, ContextLimit
 }
 
 public sealed record ChatPart(

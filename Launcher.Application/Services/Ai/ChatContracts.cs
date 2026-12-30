@@ -89,6 +89,12 @@ public sealed record ToolResult(string Content, string? ErrorCode = null, ToolEf
         new(JsonSerializer.Serialize(data, AgentPrompt.Json), Effect: effect);
 
     public static ToolResult Failure(string code) => new(JsonSerializer.Serialize(new { error = code }), code);
+
+    public static ToolResult Failure(string code, object candidates) =>
+        new(JsonSerializer.Serialize(new { error = code, candidates }, AgentPrompt.Json), code);
+
+    public static ToolResult FailureWithDetails(string code, object details) =>
+        new(JsonSerializer.Serialize(new { error = code, details }, AgentPrompt.Json), code);
 }
 
 public interface IAgentTool

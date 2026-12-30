@@ -172,24 +172,24 @@ public sealed partial class AiChatViewModel(
                 IsGenerating = CanStop = true;
                 break;
             case AgentEventKind.ToolExecutionStart when update.Message is { } toolMessage:
-                Add(new(toolMessage, loop.Decide));
+                Add(Messages, toolMessage, loop.Decide);
                 break;
             case AgentEventKind.Reasoning when update.Message is { } ongoing:
-                if (Find(ongoing.Id) is { } thinking)
-                    thinking.Parts[0].Status = Strings.Ai_Thinking;
+                if (Messages.LastOrDefault()?.Find(ongoing.Id, update.PartIndex) is { } thinking)
+                    thinking.Status = Strings.Ai_Thinking;
                 break;
             case AgentEventKind.MessageStart when update.Message is { } message:
-                Messages.Add(new(message));
+                Add(Messages, message);
                 break;
             case AgentEventKind.MessageUpdate when update.Message is { } streaming && update.Delta is { } delta:
-                Find(streaming.Id)?.Parts[update.PartIndex].Append(delta);
+                Messages.LastOrDefault()?.Find(streaming.Id, update.PartIndex)?.Append(delta);
                 break;
             case AgentEventKind.ApprovalRequested:
             case AgentEventKind.ToolExecutionUpdate:
             case AgentEventKind.ToolExecutionEnd:
             case AgentEventKind.MessageEnd:
                 if (update.Message is { } snapshot)
-                    Find(snapshot.Id)?.Complete(snapshot);
+                    Messages.LastOrDefault()?.Apply(snapshot, loop.Decide);
                 if (update.Kind == AgentEventKind.ToolExecutionEnd && update.Tool?.RequiresApproval == true
                     && (update.Tool.Stage == ToolStage.Completed || update.Message!.Parts.Any(p => p.Kind == ChatPartKind.Rollback)))
                     instanceChanged = true;
@@ -213,48 +213,22 @@ public sealed partial class AiChatViewModel(
         }
     }
 
-    private void Add(ChatMessageViewModel candidate)
-    {
-        if (BackfillAnchor(Messages, candidate) is { } anchor)
-        {
-            Messages.Insert(Messages.IndexOf(anchor), candidate);
-            return;
-        }
-        Messages.Add(candidate);
-    }
-
-    private ChatMessageViewModel? Find(Guid id) => Messages.FirstOrDefault(message => message.Id == id);
-
     internal static IEnumerable<ChatMessageViewModel> Arrange(IEnumerable<ChatMessage> messages)
     {
         var display = new List<ChatMessageViewModel>();
         foreach (var message in messages)
-        {
-            var item = new ChatMessageViewModel(message);
-            if (BackfillAnchor(display, item) is { } anchor)
-                display.Insert(display.IndexOf(anchor), item);
-            else
-                display.Add(item);
-        }
+            Add(display, message);
         return display;
     }
 
-    // Read-only tool cards stay ahead of the assistant text they belong to, so a turn
-    // never ends with tool calls rendered after its closing message. Approval cards keep
-    // their chronological position so the plan is visible before the user decides.
-    private static ChatMessageViewModel? BackfillAnchor(IList<ChatMessageViewModel> messages,
-        ChatMessageViewModel candidate)
+    // The agent may run many model/tool cycles for a single user question.
+    private static void Add(IList<ChatMessageViewModel> display, ChatMessage message,
+        Func<Guid, ApprovalDecision, bool>? decide = null)
     {
-        if (!candidate.IsTool || candidate.RequiresApproval)
-            return null;
-        for (var index = messages.Count - 1; index >= 0; index--)
-        {
-            var message = messages[index];
-            if (!message.IsVisible)
-                continue;
-            return !message.IsUser && !message.IsTool && message.IsCompleted ? message : null;
-        }
-        return null;
+        if (message.Role != ChatRole.User && display.LastOrDefault() is { IsUser: false } reply)
+            reply.Apply(message, decide);
+        else
+            display.Add(new(message, decide));
     }
 
     private void ShowSession(ChatSession saved)

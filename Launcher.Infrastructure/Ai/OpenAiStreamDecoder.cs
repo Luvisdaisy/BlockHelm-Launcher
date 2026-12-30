@@ -82,20 +82,88 @@ internal sealed class OpenAiStreamDecoder
         return total is { } count ? new(input, output, count) : null;
     }
 
+    internal sealed record ProviderFailure(ChatError Error, string? Code, string? Type, string? Message);
+
+    internal static ProviderFailure? ReadFailure(string? body)
+    {
+        if (string.IsNullOrWhiteSpace(body))
+            return null;
+        try
+        {
+            using var document = JsonDocument.Parse(body);
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+                return null;
+            if (document.RootElement.TryGetProperty("error", out var error))
+                return ParseFailure(error);
+            if (document.RootElement.TryGetProperty("message", out _) ||
+                document.RootElement.TryGetProperty("code", out _) ||
+                document.RootElement.TryGetProperty("type", out _))
+                return ParseFailure(document.RootElement);
+            return null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
     internal static ChatError ErrorFor(JsonElement error)
     {
+        if (error.ValueKind == JsonValueKind.String)
+            return ErrorFor(null, null, error.GetString());
         if (error.ValueKind != JsonValueKind.Object)
             return ChatError.InvalidResponse;
-        var code = error.TryGetProperty("code", out var value) && value.ValueKind != JsonValueKind.Null
-            ? value.ToString() : error.TryGetProperty("type", out var type) ? type.ToString() : "";
-        return code switch
-        {
-            "401" or "403" or "invalid_api_key" or "authentication_error" => ChatError.Authentication,
-            "429" or "rate_limit_exceeded" or "rate_limit_error" => ChatError.RateLimited,
-            "404" or "model_not_found" or "context_length_exceeded" => ChatError.Model,
-            _ => ChatError.InvalidResponse
-        };
+        return ErrorFor(Text(error, "code"), Text(error, "type"), Text(error, "message"));
     }
+
+    internal static ChatError ErrorFor(string? code, string? type, string? message)
+    {
+        if (MentionsContext(code) || MentionsContext(type) || MentionsContext(message))
+            return ChatError.ContextLimit;
+        if (Matches(code, type, "401", "403", "invalid_api_key", "authentication_error"))
+            return ChatError.Authentication;
+        if (Matches(code, type, "429", "rate_limit_exceeded", "rate_limit_error"))
+            return ChatError.RateLimited;
+        if (Matches(code, type, "404", "model_not_found"))
+            return ChatError.Model;
+        return ChatError.InvalidResponse;
+    }
+
+    private static ProviderFailure ParseFailure(JsonElement error)
+    {
+        if (error.ValueKind == JsonValueKind.String)
+        {
+            var message = error.GetString();
+            return new(ErrorFor(null, null, message), null, null, message);
+        }
+        if (error.ValueKind != JsonValueKind.Object)
+            return new(ChatError.InvalidResponse, null, null, null);
+        var code = Text(error, "code");
+        var type = Text(error, "type");
+        var detail = Text(error, "message");
+        return new(ErrorFor(code, type, detail), code, type, detail);
+    }
+
+    private static string? Text(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value)
+            ? value.ValueKind switch
+            {
+                JsonValueKind.String => value.GetString(),
+                JsonValueKind.Number => value.GetRawText(),
+                _ => null
+            } : null;
+
+    private static bool Matches(string? code, string? type, params string[] expected) =>
+        expected.Any(value => string.Equals(code, value, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(type, value, StringComparison.OrdinalIgnoreCase));
+
+    private static bool MentionsContext(string? text) => text is not null &&
+        (text.Contains("context_length", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("context length", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("maximum context", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("too many tokens", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("prompt is too long", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("input length exceeds", StringComparison.OrdinalIgnoreCase));
 
     private static bool HasText(JsonElement delta, string key) =>
         delta.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String && value.GetString()?.Length > 0;

@@ -138,8 +138,8 @@ public sealed class DpapiChatConfigurationStore(LauncherPathProvider paths,
     }
 
     private static ChatProvider InferLegacyProvider(string baseUrl) =>
-        Uri.TryCreate(baseUrl, UriKind.Absolute, out var uri) && uri.Port == 11434
-            ? ChatProvider.Ollama
+        Uri.TryCreate(baseUrl, UriKind.Absolute, out var uri) && uri.Port == 8888
+            ? ChatProvider.Unsloth
             : ChatProvider.OpenAiCompatible;
 
     public async Task<string> ResolveKeyAsync(string baseUrl, string? apiKey, CancellationToken cancellationToken,

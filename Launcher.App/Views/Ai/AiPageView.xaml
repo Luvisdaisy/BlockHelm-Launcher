@@ -52,44 +52,56 @@
         </Style>
 
         <DataTemplate DataType="{x:Type vm:ToolCardViewModel}">
-            <Border Background="{DynamicResource Brush.Card.Surface}" BorderThickness="1"
-                    BorderBrush="{DynamicResource Brush.Control.Border}" Padding="12,8"
-                    CornerRadius="{StaticResource LauncherCornerRadiusMedium}">
-                <StackPanel>
-                    <DockPanel>
-                        <Button DockPanel.Dock="Right" Style="{StaticResource LauncherDialogButtonStyle}"
-                                MinWidth="54" Padding="9,0" Height="28" Margin="8,0,0,0"
-                                Content="{x:Static res:Strings.Ai_Details}" Command="{Binding ToggleDetailsCommand}" />
-                        <TextBlock DockPanel.Dock="Right" Text="{Binding Stage}" Style="{StaticResource Hint}"
-                                   VerticalAlignment="Center" MaxWidth="145" Margin="8,0,0,0" />
-                        <TextBlock Text="{Binding Title}" TextWrapping="Wrap" FontWeight="SemiBold" FontSize="14"
-                                   VerticalAlignment="Center" Foreground="{DynamicResource Brush.Text.Primary}" />
-                    </DockPanel>
-                    <TextBlock Text="{Binding Preview}" Style="{StaticResource Hint}" Margin="0,6,0,4"
-                               Foreground="{DynamicResource Brush.Text.Primary}" FontSize="13" />
-                    <ProgressBar Style="{StaticResource LauncherProgressBarStyle}" Value="{Binding Execution.Percent, TargetNullValue=0}"
-                                 Margin="0,6" Visibility="{Binding ShowProgress, Converter={StaticResource VisibleWhenTrue}}" />
-                    <TextBlock Text="{Binding Details}" Style="{StaticResource Hint}" Margin="0,8,0,4"
-                               FontFamily="{DynamicResource LauncherMonospaceFontFamily}"
-                               Visibility="{Binding IsExpanded, Converter={StaticResource VisibleWhenTrue}}" />
-                    <StackPanel Visibility="{Binding NeedsApproval, Converter={StaticResource VisibleWhenTrue}}">
-                        <TextBlock Style="{StaticResource Hint}" Margin="0,5" Text="{x:Static res:Strings.Ai_ApprovalHint}" />
-                        <WrapPanel>
-                            <Button Command="{Binding AllowOnceCommand}" Content="{x:Static res:Strings.Ai_AllowOnce}"
-                                    Margin="0,6,8,2" Padding="12,0" Style="{StaticResource LauncherPrimaryDialogButtonStyle}" />
-                            <Button Command="{Binding AllowSessionCommand}" Content="{x:Static res:Strings.Ai_AllowSession}"
-                                    Margin="0,6,8,2" Padding="12,0" Style="{StaticResource LauncherDialogButtonStyle}" />
-                            <Button Command="{Binding RejectCommand}" Content="{x:Static res:Strings.Ai_Deny}"
-                                    Margin="0,6,0,2" Padding="12,0" Style="{StaticResource LauncherDialogButtonStyle}" />
-                        </WrapPanel>
-                    </StackPanel>
+            <StackPanel Margin="22,2,0,2">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Right" Text="{Binding Stage}" Style="{StaticResource Hint}"
+                               MaxWidth="145" Margin="10,0,0,0" />
+                    <TextBlock Text="{Binding Summary}" Style="{StaticResource Hint}" />
+                </DockPanel>
+                <StackPanel Margin="0,4,0,6"
+                            Visibility="{Binding NeedsApproval, Converter={StaticResource VisibleWhenTrue}}">
+                    <TextBlock Style="{StaticResource Hint}" Text="{x:Static res:Strings.Ai_ApprovalHint}" />
+                    <WrapPanel>
+                        <Button Command="{Binding AllowOnceCommand}" Content="{x:Static res:Strings.Ai_AllowOnce}"
+                                Margin="0,6,8,0" Padding="12,0" Style="{StaticResource LauncherPrimaryDialogButtonStyle}" />
+                        <Button Command="{Binding AllowSessionCommand}" Content="{x:Static res:Strings.Ai_AllowSession}"
+                                Margin="0,6,8,0" Padding="12,0" Style="{StaticResource LauncherDialogButtonStyle}" />
+                        <Button Command="{Binding RejectCommand}" Content="{x:Static res:Strings.Ai_Deny}"
+                                Margin="0,6,0,0" Padding="12,0" Style="{StaticResource LauncherDialogButtonStyle}" />
+                    </WrapPanel>
                 </StackPanel>
-            </Border>
+            </StackPanel>
+        </DataTemplate>
+
+        <DataTemplate DataType="{x:Type vm:ToolGroupViewModel}">
+            <StackPanel Margin="0,2,0,6">
+                <Button Style="{StaticResource InlineIconButtonStyle}" Command="{Binding ToggleCommand}"
+                        HorizontalAlignment="Left" Width="Auto" Height="26" AutomationProperties.Name="{Binding Header}"
+                        Foreground="{DynamicResource Brush.Text.Secondary}">
+                    <DockPanel Margin="3,0,6,0">
+                        <controls:SvgIcon x:Name="Chevron" IconKey="general/general_arrow_down"
+                                          Style="{StaticResource ButtonIcon}" RenderTransformOrigin="0.5,0.5" />
+                        <TextBlock Text="{Binding Header}" FontSize="12" Margin="4,0,0,0" VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis" />
+                    </DockPanel>
+                </Button>
+                <ItemsControl ItemsSource="{Binding Steps}"
+                              Visibility="{Binding IsExpanded, Converter={StaticResource VisibleWhenTrue}}" />
+            </StackPanel>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsExpanded}" Value="False">
+                    <Setter TargetName="Chevron" Property="RenderTransform">
+                        <Setter.Value>
+                            <RotateTransform Angle="-90" />
+                        </Setter.Value>
+                    </Setter>
+                </DataTrigger>
+            </DataTemplate.Triggers>
         </DataTemplate>
 
         <DataTemplate DataType="{x:Type vm:ChatPartViewModel}">
             <StackPanel>
-                <ContentPresenter Content="{Binding ToolCard}" />
+                <ContentPresenter Content="{Binding ToolGroup}" />
                 <controls:MarkdownView Incremental="True" Markdown="{Binding Text}"
                                        CopyCodeCommand="{Binding DataContext.CopyCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" />
                 <TextBlock Text="{Binding Status}" Style="{StaticResource Hint}" />
@@ -125,14 +137,11 @@
                                    Foreground="{DynamicResource Brush.Text.Primary}" />
                     </StackPanel>
                     <ItemsControl ItemsSource="{Binding Parts}" />
-                    <TextBlock Style="{StaticResource Hint}" Text="{Binding Usage}" />
+                    <TextBlock Style="{StaticResource Hint}" Text="{Binding Usage}" TextWrapping="NoWrap"
+                               TextTrimming="CharacterEllipsis" />
                 </StackPanel>
             </Border>
             <DataTemplate.Triggers>
-                <DataTrigger Binding="{Binding IsTool}" Value="True">
-                    <Setter TargetName="Author" Property="Visibility" Value="Collapsed" />
-                    <Setter TargetName="Bubble" Property="Padding" Value="0" />
-                </DataTrigger>
                 <DataTrigger Binding="{Binding IsUser}" Value="True">
                     <Setter TargetName="Author" Property="Visibility" Value="Collapsed" />
                     <Setter TargetName="Bubble" Property="Background" Value="{DynamicResource Brush.Accent.Selection}" />

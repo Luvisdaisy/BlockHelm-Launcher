@@ -117,8 +117,8 @@ public sealed class ChatIntegrationTests : TestTempDirectory
     {
         var handler = new TestHandler("""{"data":[{"id":"model-b"},{"id":"model-a"},{"id":"model-b"}]}""");
         using var client = CreateClient(handler);
-        var models = await client.ListModelsAsync("http://127.0.0.1:11434/v1/", string.Empty, default);
-        Assert.Equal("http://127.0.0.1:11434/v1/models", handler.Url);
+        var models = await client.ListModelsAsync("http://127.0.0.1:8888/v1/", string.Empty, default);
+        Assert.Equal("http://127.0.0.1:8888/v1/models", handler.Url);
         Assert.Null(handler.Authorization);
         Assert.Equal(new[] { "model-a", "model-b" }, models);
     }
@@ -318,18 +318,13 @@ public sealed class ChatIntegrationTests : TestTempDirectory
 
     [Theory]
     [InlineData(ChatProvider.OpenAiCompatible)]
-    [InlineData(ChatProvider.Ollama)]
+    [InlineData(ChatProvider.Unsloth)]
     public async Task NonStreamingRequestsPreserveToolCallsAndUsage(ChatProvider protocol)
     {
-        var handler = new TestHandler(protocol == ChatProvider.Ollama
-            ? """
-              {"message":{"content":"ok","tool_calls":[{"function":{"name":"query","arguments":{}}}]},
-               "done":true,"prompt_eval_count":10,"eval_count":2}
-              """
-            : """
-              {"choices":[{"message":{"content":"ok","tool_calls":[{"id":"a","function":{"name":"query","arguments":"{}"}}]},
-                "finish_reason":"tool_calls"}],"usage":{"prompt_tokens":10,"completion_tokens":2}}
-              """);
+        var handler = new TestHandler("""
+            {"choices":[{"message":{"content":"ok","tool_calls":[{"id":"a","function":{"name":"query","arguments":"{}"}}]},
+              "finish_reason":"tool_calls"}],"usage":{"prompt_tokens":10,"completion_tokens":2}}
+            """);
         using var client = CreateClient(handler);
         var deltas = new List<LlmDelta>();
         await foreach (var delta in client.StreamAsync(new(Url, "demo", false, protocol, Stream: false),
@@ -341,17 +336,19 @@ public sealed class ChatIntegrationTests : TestTempDirectory
         using var body = JsonDocument.Parse(handler.Body);
         Assert.False(body.RootElement.GetProperty("stream").GetBoolean());
         Assert.False(body.RootElement.TryGetProperty("stream_options", out _));
+        if (protocol == ChatProvider.Unsloth)
+            Assert.False(body.RootElement.GetProperty("enable_tools").GetBoolean());
+        else
+            Assert.False(body.RootElement.TryGetProperty("enable_tools", out _));
     }
 
     [Theory]
     [InlineData(ChatProvider.OpenAiCompatible)]
-    [InlineData(ChatProvider.Ollama)]
+    [InlineData(ChatProvider.Unsloth)]
     public async Task UsageAndGenerationOptionsRoundTripWithoutReplayingUsage(ChatProvider provider)
     {
-        var native = provider == ChatProvider.Ollama;
-        var handler = new TestHandler(native
-            ? """{"message":{"content":"answer"},"done":true,"prompt_eval_count":11,"eval_count":3}"""
-            : Stream.Replace("\"usage\":{}", "\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":3,\"total_tokens\":14}"));
+        var handler = new TestHandler(
+            Stream.Replace("\"usage\":{}", "\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":3,\"total_tokens\":14}"));
         using var client = CreateClient(handler);
         var settings = await SaveAsync(Url, "demo", "key", provider, new(0.25, 100));
         var events = await RunAsync(client, settings);
@@ -361,11 +358,9 @@ public sealed class ChatIntegrationTests : TestTempDirectory
         await RunAsync(client, settings, saved);
         using var body = JsonDocument.Parse(handler.Body);
         var root = body.RootElement;
-        var options = native ? root.GetProperty("options") : root;
-        Assert.Equal(0.25, options.GetProperty("temperature").GetDouble());
-        Assert.Equal(100, options.GetProperty(native ? "num_predict" : "max_tokens").GetInt32());
-        if (!native)
-            Assert.True(root.GetProperty("stream_options").GetProperty("include_usage").GetBoolean());
+        Assert.Equal(0.25, root.GetProperty("temperature").GetDouble());
+        Assert.Equal(100, root.GetProperty("max_tokens").GetInt32());
+        Assert.True(root.GetProperty("stream_options").GetProperty("include_usage").GetBoolean());
         Assert.DoesNotContain("usage", root.GetProperty("messages").GetRawText());
     }
 
@@ -400,7 +395,7 @@ public sealed class ChatIntegrationTests : TestTempDirectory
     {
         var handler = new TestHandler(Stream);
         using var client = CreateClient(handler);
-        var settings = new ChatConfiguration("http://localhost:11434/v1", "local", false);
+        var settings = new ChatConfiguration("http://localhost:8888/v1", "local", false);
         var events = await RunAsync(client, settings);
         Assert.Equal(new[]
         {
@@ -410,7 +405,7 @@ public sealed class ChatIntegrationTests : TestTempDirectory
             AgentEventKind.MessageEnd, AgentEventKind.TurnEnd, AgentEventKind.AgentEnd, AgentEventKind.AgentSettled
         }, events.Select(e => e.Kind));
         Assert.Null(handler.Authorization);
-        Assert.Equal("http://localhost:11434/v1/chat/completions", handler.Url);
+        Assert.Equal("http://localhost:8888/v1/chat/completions", handler.Url);
         var summary = Assert.Single(await History.ListAsync());
         var loaded = await History.LoadAsync(summary.Id);
         Assert.Equal("hello 世界", loaded.Messages[1].Parts[0].Text);
@@ -496,30 +491,40 @@ public sealed class ChatIntegrationTests : TestTempDirectory
     }
 
     [Fact]
-    public async Task OllamaUsesNativeChatWithRaisedContextAndParsesToolCalls()
+    public async Task UnslothUsesOpenAiCompatibleChatAndDisablesServerHostTools()
     {
         var handler = new TestHandler("""
-            {"message":{"role":"assistant","thinking":"分析"},"done":false}
-            {"message":{"role":"assistant","content":"正在查询"},"done":false}
-            {"message":{"role":"assistant","content":"","tool_calls":[{"id":"call_1","function":{"name":"list_instances","arguments":{}}}]},"done":false}
-            {"message":{"role":"assistant","content":""},"done":true,"done_reason":"stop"}
+            data: {"choices":[{"delta":{"reasoning_content":"分析"}}]}
+
+            data: {"choices":[{"delta":{"content":"正在查询"}}]}
+
+            data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"list_instances","arguments":"{}"}}]}}]}
+
+            data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}
+
+            data: [DONE]
+
             """);
         using var client = CreateClient(handler);
-        var config = new ChatConfiguration("http://localhost:11434/v1", "qwen3.5:9b", false, ChatProvider.Ollama);
+        var config = await SaveAsync("http://localhost:8888/v1", "unsloth/Qwen4-35B-A3B-GGUF",
+            "sk-unsloth-test", ChatProvider.Unsloth);
         var request = new LlmRequest("system", [],
             [new AgentToolDefinition("list_instances", "List", JsonSerializer.SerializeToElement(new { type = "object" }))]);
         var deltas = new List<LlmDelta>();
         await foreach (var delta in client.StreamAsync(config, request, default))
             deltas.Add(delta);
 
-        Assert.Equal("http://localhost:11434/api/chat", handler.Url);
+        Assert.Equal("http://localhost:8888/v1/chat/completions", handler.Url);
+        Assert.Equal("Bearer sk-unsloth-test", handler.Authorization);
         using var body = JsonDocument.Parse(handler.Body);
-        Assert.Equal(16384, body.RootElement.GetProperty("options").GetProperty("num_ctx").GetInt32());
-        Assert.Equal("qwen3.5:9b", body.RootElement.GetProperty("model").GetString());
+        Assert.Equal("unsloth/Qwen4-35B-A3B-GGUF", body.RootElement.GetProperty("model").GetString());
         Assert.Equal("list_instances", body.RootElement.GetProperty("tools")[0]
             .GetProperty("function").GetProperty("name").GetString());
+        Assert.False(body.RootElement.GetProperty("enable_tools").GetBoolean());
+        Assert.False(body.RootElement.TryGetProperty("options", out _));
         Assert.Contains(deltas, delta => delta.Reasoning);
         Assert.Contains(deltas, delta => delta.Text == "正在查询");
+        Assert.Equal(15, deltas.Single(delta => delta.Usage is not null).Usage!.Total);
         var call = Assert.Single(deltas, delta => delta.Call is not null).Call!;
         Assert.Equal("call_1", call.CallId);
         Assert.Equal("list_instances", call.Name);
@@ -527,9 +532,9 @@ public sealed class ChatIntegrationTests : TestTempDirectory
     }
 
     [Fact]
-    public async Task OllamaNativeHistoryUsesToolNameAndObjectArguments()
+    public async Task UnslothHistoryUsesOpenAiToolCallsAndToolResults()
     {
-        var handler = new TestHandler("""{"message":{"role":"assistant","content":"好的"},"done":true,"done_reason":"stop"}""");
+        var handler = new TestHandler("""{"choices":[{"message":{"content":"好的"},"finish_reason":"stop"}]}""");
         using var client = CreateClient(handler);
         var call = new ToolExecution("call_1", "list_instances", false, """{"instanceName":"Fresh"}""");
         var messages = new List<ChatMessage>
@@ -541,32 +546,40 @@ public sealed class ChatIntegrationTests : TestTempDirectory
             new(Guid.NewGuid(), null, DateTimeOffset.UtcNow, ChatRole.Tool,
                 [new(ChatPartKind.ToolExecution, ChatPartState.Done, "", Tool: call with { Result = "{\"instances\":[]}" })])
         };
-        var config = new ChatConfiguration("http://localhost:11434/v1", "qwen3.5:9b", false, ChatProvider.Ollama);
+        var config = new ChatConfiguration("http://localhost:8888/v1", "unsloth/Qwen4-35B-A3B-GGUF", false,
+            ChatProvider.Unsloth, Stream: false);
         var deltas = new List<LlmDelta>();
         await foreach (var delta in client.StreamAsync(config, new("system", messages, []), default))
             deltas.Add(delta);
 
         Assert.Contains(deltas, delta => delta.Text == "好的");
         using var body = JsonDocument.Parse(handler.Body);
+        Assert.False(body.RootElement.GetProperty("enable_tools").GetBoolean());
         var wire = body.RootElement.GetProperty("messages").EnumerateArray().ToArray();
         Assert.Equal("system", wire[0].GetProperty("role").GetString());
-        var arguments = wire[2].GetProperty("tool_calls")[0].GetProperty("function").GetProperty("arguments");
-        Assert.Equal(JsonValueKind.Object, arguments.ValueKind);
-        Assert.Equal("Fresh", arguments.GetProperty("instanceName").GetString());
+        var toolCall = wire[2].GetProperty("tool_calls")[0];
+        Assert.Equal("call_1", toolCall.GetProperty("id").GetString());
+        Assert.Equal("function", toolCall.GetProperty("type").GetString());
+        Assert.Equal("""{"instanceName":"Fresh"}""", toolCall.GetProperty("function").GetProperty("arguments").GetString());
         Assert.Equal("tool", wire[3].GetProperty("role").GetString());
-        Assert.Equal("list_instances", wire[3].GetProperty("tool_name").GetString());
+        Assert.Equal("call_1", wire[3].GetProperty("tool_call_id").GetString());
         Assert.Equal("{\"instances\":[]}", wire[3].GetProperty("content").GetString());
     }
 
     [Fact]
-    public async Task OllamaTruncatedNativeStreamFailsInsteadOfReturningPartialReply()
+    public async Task UnslothTruncatedStreamFailsInsteadOfReturningPartialReply()
     {
         var handler = new TestHandler("""
-            {"message":{"role":"assistant","content":"半截"},"done":false}
-            {"message":{"role":"assistant","content":""},"done":true,"done_reason":"length"}
+            data: {"choices":[{"delta":{"content":"半截"}}]}
+
+            data: {"choices":[{"delta":{},"finish_reason":"length"}]}
+
+            data: [DONE]
+
             """);
         using var client = CreateClient(handler);
-        var config = new ChatConfiguration("http://localhost:11434/v1", "qwen3.5:9b", false, ChatProvider.Ollama);
+        var config = new ChatConfiguration("http://localhost:8888/v1", "unsloth/Qwen4-35B-A3B-GGUF", false,
+            ChatProvider.Unsloth);
         var failure = await Assert.ThrowsAsync<ChatException>(async () =>
         {
             await foreach (var _ in client.StreamAsync(config, new("system", [], []), default))
@@ -577,17 +590,17 @@ public sealed class ChatIntegrationTests : TestTempDirectory
     }
 
     [Fact]
-    public async Task ProviderChoicePersistsAndLegacyOllamaConfigIsInferred()
+    public async Task ProviderChoicePersistsAndLegacyUnslothConfigIsInferred()
     {
-        await SaveAsync("http://localhost:11434/v1", "qwen3.5:9b", null, provider: ChatProvider.Ollama);
+        await SaveAsync("http://localhost:8888/v1", "unsloth/Qwen4-35B-A3B-GGUF", null, provider: ChatProvider.Unsloth);
         var saved = await LoadAsync();
-        Assert.Equal(ChatProvider.Ollama, saved!.Provider);
+        Assert.Equal(ChatProvider.Unsloth, saved!.Provider);
 
         var path = Path.Combine(Paths.AiDataDirectory, "config.json");
         await File.WriteAllTextAsync(path,
-            """{"baseUrl":"http://localhost:11434/v1","model":"qwen3.5:9b","protectedKey":null}""");
+            """{"baseUrl":"http://localhost:8888/v1","model":"unsloth/Qwen4-35B-A3B-GGUF","protectedKey":null}""");
         var legacy = await LoadAsync();
-        Assert.Equal(ChatProvider.Ollama, legacy!.Provider);
+        Assert.Equal(ChatProvider.Unsloth, legacy!.Provider);
     }
 
     [Fact]
@@ -600,19 +613,6 @@ public sealed class ChatIntegrationTests : TestTempDirectory
         Assert.Collection(decoder.Complete(),
             call => Assert.Equal("first", call.CallId),
             call => Assert.Equal("""{"query":"mod"}""", call.Arguments));
-    }
-
-    [Fact]
-    public async Task OllamaRetriesReasoningOnlyOnceWithoutThinking()
-    {
-        var handler = new TestHandler("""{"message":{"thinking":"private"},"done":true,"done_reason":"stop"}""");
-        using var client = CreateClient(handler);
-        var events = await RunAsync(client, new("http://localhost:11434", "demo", false, ChatProvider.Ollama));
-        Assert.Equal(2, handler.Requests);
-        using var body = JsonDocument.Parse(handler.Body);
-        Assert.False(body.RootElement.GetProperty("think").GetBoolean());
-        Assert.DoesNotContain("private", handler.Body);
-        Assert.Equal(ChatError.ReasoningOnly, events.Last().Error);
     }
 
     [Fact]
@@ -666,6 +666,17 @@ public sealed class ChatIntegrationTests : TestTempDirectory
         Assert.Equal(ChatPartState.Error, reply.State);
         Assert.Equal(error, reply.Error);
         Assert.DoesNotContain("sensitive error", File.ReadAllText(HistoryPath()));
+    }
+
+    [Fact]
+    public async Task BadRequestContextLimitMapsToContextLimitWithoutPersistingResponseBody()
+    {
+        using var client = CreateClient(new TestHandler(
+            """{"error":{"message":"This model's maximum context length is 8192 tokens.","type":"invalid_request_error","code":"context_length_exceeded"}}""",
+            HttpStatusCode.BadRequest));
+        var events = await RunAsync(client, new(Url, "model", false));
+        Assert.Equal(ChatError.ContextLimit, events.Last().Error);
+        Assert.DoesNotContain("maximum context length", await File.ReadAllTextAsync(HistoryPath()));
     }
 
     [Fact]

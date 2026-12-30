@@ -18,7 +18,7 @@ public enum ToolStage { Preparing, Approval, Running, Dependencies, Installing, 
 
 public sealed record ToolPreview(string InstanceName, string? Minecraft = null, string? Loader = null,
     string? FabricApi = null, string? Mod = null, string? Version = null, long? Size = null,
-    string[]? PlannedMods = null);
+    string[]? PlannedMods = null, LoaderKind? LoaderKind = null);
 
 public sealed record ToolExecution(string CallId, string Name, bool RequiresApproval,
     string Arguments = "{}", string? Result = null, ToolStage Stage = ToolStage.Preparing,

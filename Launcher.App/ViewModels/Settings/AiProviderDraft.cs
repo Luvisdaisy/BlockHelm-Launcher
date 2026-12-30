@@ -24,7 +24,7 @@ public sealed partial class AiProviderDraft : ObservableObject
         new(Strings.Ai_DeepSeek, "https://api.deepseek.com"),
         new(Strings.Ai_Zhipu, "https://open.bigmodel.cn/api/paas/v4"),
         new(Strings.Ai_SiliconFlow, "https://api.siliconflow.cn/v1"),
-        new(Strings.Ai_ProviderLocal, "http://localhost:11434/v1", ChatProvider.Ollama),
+        new(Strings.Ai_ProviderLocal, "http://localhost:8888/v1", ChatProvider.Unsloth),
         new(Strings.Ai_Custom, null)
     ];
 
@@ -45,7 +45,8 @@ public sealed partial class AiProviderDraft : ObservableObject
     public bool IsExisting => !IsNew;
     public string Title => IsNew ? Strings.Ai_AddProvider : Strings.Ai_EditProvider;
     public bool ShowUrl => IsExisting || Preset.Url is null;
-    public bool ShowKey => IsExisting || Preset.Protocol != ChatProvider.Ollama;
+    // Unsloth also authenticates every request with its sk-unsloth- key.
+    public bool ShowKey => true;
     public bool CanRemoveKey => original?.HasApiKey == true;
     public bool EndpointChanged => CanRemoveKey && !HasSavedKey;
     public bool HasSavedKey => original?.HasApiKey == true && BaseUrl.Trim().TrimEnd('/') == original.BaseUrl;
@@ -55,7 +56,7 @@ public sealed partial class AiProviderDraft : ObservableObject
     internal string? KeyInput => RemoveKey ? "" : draftKey ?? (HasSavedKey ? null : "");
     internal IReadOnlyList<string>? TestedModels { get; private set; }
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowUrl), nameof(ShowKey))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowUrl))]
     private AiPreset preset;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HasSavedKey), nameof(KeyHint), nameof(EndpointChanged))]
     private string baseUrl;
@@ -99,8 +100,7 @@ public sealed partial class AiProviderDraft : ObservableObject
 
     internal ChatProviderEntry Build(ChatProviderEntry? current)
     {
-        if (IsNew && Preset is { Url: not null, Protocol: ChatProvider.OpenAiCompatible }
-            && draftKey is null)
+        if (IsNew && Preset is { Url: not null } && draftKey is null)
             throw new ChatException(ChatError.Authentication);
         if (original?.HasApiKey == true && !HasSavedKey && draftKey is null && !RemoveKey)
             throw new ChatException(ChatError.Configuration);

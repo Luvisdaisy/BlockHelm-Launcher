@@ -18,7 +18,8 @@ namespace Launcher.Tests.Infrastructure.Ai;
 
 public sealed class AgentToolTests : TestTempDirectory
 {
-    private const string Plan = "Fresh: Minecraft official, Fabric stable, API basic. Alpha for speed, Beta for display.";
+    private const string DefaultTarget = "Minecraft official · Fabric 0.17.0 · Fabric API basic";
+    private const string Plan = "Fresh\n" + DefaultTarget + "\nAlpha release-a for speed, Beta release-b for display.";
     private readonly FakeGameInstanceService instances = new();
     private readonly Catalog catalog = new();
     private readonly Script script = new();
@@ -44,7 +45,7 @@ public sealed class AgentToolTests : TestTempDirectory
         Assert.Contains(events, e => e.Kind == AgentEventKind.Reasoning);
         Assert.Equal("official", instances.LastMinecraftVersion);
         Assert.Equal(LoaderKind.Fabric, instances.LastLoader);
-        Assert.Equal("stable", instances.LastLoaderVersion);
+        Assert.Equal("0.17.0", instances.LastLoaderVersion);
         Assert.True(instances.LastInstallFabricApi);
         Assert.Equal("lib", instances.LastFabricApiVersionId);
         Assert.Equal(new[] { "a", "b" }, catalog.Installed);
@@ -61,7 +62,13 @@ public sealed class AgentToolTests : TestTempDirectory
         Assert.Contains("\"verified\":true", tools[^1].Parts[0].Tool!.Result);
         var last = script.Requests.Last();
         Assert.Equal("auto", script.Requests[0].GetProperty("tool_choice").GetString());
-        Assert.Equal(7, script.Requests[0].GetProperty("tools").GetArrayLength());
+        var initialTools = script.Requests[0].GetProperty("tools").EnumerateArray()
+            .Select(t => t.GetProperty("function").GetProperty("name").GetString()).ToArray();
+        Assert.Contains("resolve_target_versions", initialTools);
+        Assert.Contains("list_minecraft_versions", initialTools);
+        Assert.Contains("get_loader_versions", initialTools);
+        Assert.DoesNotContain("install_mod", initialTools);
+        Assert.DoesNotContain("create_instance", initialTools);
         Assert.False(last.TryGetProperty("tools", out _));
         var wire = last.GetProperty("messages").EnumerateArray().ToArray();
         Assert.Equal("system", wire[0].GetProperty("role").GetString());
@@ -82,6 +89,220 @@ public sealed class AgentToolTests : TestTempDirectory
         Assert.Contains("Alpha release-a", audit);
         Assert.Contains("\"decision\":\"session\"", audit);
         Assert.DoesNotContain("sk-sensitive", audit);
+    }
+
+    [Fact]
+    public async Task DiscoveryValidatesOptionsAndAllowsPagingWithoutChangingTarget()
+    {
+        script.Call("resolve_target_versions", new { });
+        script.Call("list_minecraft_versions", new { type = "invalid" });
+        script.Call("list_minecraft_versions", new { limit = 0 });
+        script.Call("get_loader_versions", new { });
+        script.Call("get_loader_versions", new { minecraftVersion = "1.21.8", limit = 2 });
+        script.Call("get_loader_versions", new { minecraftVersion = "1.21.8", limit = 2, offset = 2 });
+        script.Call("list_instances", new { });
+        script.Call("create_instance", new { instanceName = "Fresh", versionIds = Array.Empty<string>() }, "Fresh\n" + DefaultTarget);
+        await RunAsync(_ => ApprovalDecision.Rejected);
+        Assert.Equal(new[] { "invalid_arguments", "invalid_arguments", "missing_arguments" },
+            Results.Skip(1).Take(3).Select(r => r.ErrorCode));
+        Assert.Contains("\"nextOffset\":2", Results.ElementAt(4).Result);
+        Assert.Contains("0.16.0", Results.ElementAt(5).Result);
+        Assert.Equal("official", Assert.Single(Approvals).Tool!.Preview!.Minecraft);
+    }
+
+    [Fact]
+    public async Task HistoricalTargetUsesDiscoveredLowerBoundAndPinnedApiThroughApprovalAndCreation()
+    {
+        script.Call("list_minecraft_versions", new { query = "1.21", type = "release", limit = 1 });
+        script.Call("get_loader_versions", request => new
+        {
+            minecraftVersion = LastResult(request).GetProperty("versions")[0].GetProperty("id").GetString()
+        });
+        // The scripted model chooses the lowest available stable version satisfying 0.16.0+.
+        script.Call("resolve_target_versions", request =>
+        {
+            var result = LastResult(request);
+            var loader = result.GetProperty("loaderVersions").EnumerateArray()
+                .Where(v => v.GetProperty("isStable").GetBoolean())
+                .Select(v => Version.Parse(v.GetProperty("version").GetString()!))
+                .Where(v => v >= new Version(0, 16, 0)).Min();
+            var api = result.GetProperty("fabricApiVersions").EnumerateArray()
+                .Single(v => v.GetProperty("versionNumber").GetString() == "0.129+1.21.8");
+            return new
+            {
+                minecraftVersion = result.GetProperty("minecraftVersion").GetString(), loader = "fabric",
+                loaderVersion = loader!.ToString(), fabricApiVersion = api.GetProperty("versionId").GetString()
+            };
+        });
+        script.Call("list_instances", new { });
+        script.Call("create_instance", new { instanceName = "Fresh", versionIds = Array.Empty<string>() },
+            "Fresh\nMinecraft 1.21.8 · Fabric 0.16.0 · Fabric API 0.129+1.21.8");
+        script.Call("get_instance_mods", new { instanceName = "Fresh" });
+        await RunAsync(_ => ApprovalDecision.Once);
+
+        Assert.All(Results, r => Assert.Equal(ToolStage.Completed, r.Stage));
+        Assert.Contains("1.21.8", Assert.Single(script.ApiRequests).Query);
+        Assert.Equal("1.21.8", instances.LastMinecraftVersion);
+        Assert.Equal("0.16.0", instances.LastLoaderVersion);
+        Assert.Equal("pinned", instances.LastFabricApiVersionId);
+        var preview = Assert.Single(Approvals).Tool!.Preview!;
+        Assert.Equal(LoaderKind.Fabric, preview.LoaderKind);
+        Assert.Equal("0.129+1.21.8", preview.FabricApi);
+        Assert.Contains("0.129+1.21.8", script.Requests.Last().GetProperty("messages")[0].GetProperty("content").GetString());
+
+        static JsonElement LastResult(JsonElement request) => JsonSerializer.Deserialize<JsonElement>(
+            request.GetProperty("messages").EnumerateArray().Last().GetProperty("content").GetString()!);
+    }
+
+    [Theory]
+    [InlineData("minecraftVersion", "1.21.80", "minecraft_version_not_found")]
+    [InlineData("loaderVersion", "0.16", "loader_version_not_found")]
+    [InlineData("fabricApiVersion", "LIB", "fabric_api_version_not_found")]
+    [InlineData("loader", "quilt", "unsupported_loader")]
+    [InlineData("loader", "unknown", "unsupported_loader")]
+    public async Task FailedResolutionNeverFallsBackToAPreviousTarget(string field, string value, string error)
+    {
+        script.Call("list_instances", new { });
+        script.Call("resolve_target_versions", new { });
+        script.Call("resolve_target_versions", new Dictionary<string, string> { [field] = value });
+        script.Call("create_instance", new { instanceName = "Fresh", versionIds = Array.Empty<string>() }, Plan);
+        await RunAsync(_ => ApprovalDecision.Once);
+
+        var failure = Results.ElementAt(2);
+        Assert.Equal(error, failure.ErrorCode);
+        if (field != "loader")
+            Assert.NotEmpty(JsonSerializer.Deserialize<JsonElement>(failure.Result!).GetProperty("candidates").EnumerateArray());
+        Assert.Equal("resolve_target_versions_first", Results.Last().ErrorCode);
+        Assert.Empty(Approvals);
+        Assert.Empty(instances.CreatedInstances);
+    }
+
+    [Theory]
+    [InlineData("fabric", "Fabric 0.17.0")]
+    [InlineData("vanilla", "Vanilla")]
+    public async Task NoApiCanCreateAndVerifyAnEmptyInstance(string loader, string label)
+    {
+        catalog.EmptyInstance = true;
+        script.Call("resolve_target_versions", new { minecraftVersion = "1.21.8", loader, fabricApiVersion = "none" });
+        script.Call("list_instances", new { });
+        script.Call("create_instance", new { instanceName = "Fresh", versionIds = Array.Empty<string>() },
+            $"Fresh\nMinecraft 1.21.8 · {label}");
+        script.Call("get_instance_mods", new { instanceName = "Fresh" });
+        await RunAsync(_ => ApprovalDecision.Once);
+        Assert.Single(instances.CreatedInstances);
+        Assert.False(instances.LastInstallFabricApi);
+        Assert.Null(instances.LastFabricApiVersionId);
+        Assert.Null(Assert.Single(Approvals).Tool!.Preview!.FabricApi);
+        Assert.Empty(script.ApiRequests);
+        Assert.Contains("\"verified\":true", Results.Last().Result);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DisabledApiRejectsDirectRequirementAndRollsBackUnexpectedTransitiveInstall(bool direct)
+    {
+        catalog.EmptyInstance = true;
+        catalog.RequiresApi = direct;
+        catalog.InstallsApiTransitively = !direct;
+        script.Call("resolve_target_versions", new { fabricApiVersion = "none" });
+        script.Call("list_instances", new { });
+        script.Call("search_mods", new { query = "a" });
+        script.Call("get_mod_versions", new { projectId = "a" });
+        script.Call("create_instance", new { instanceName = "Fresh", versionIds = new[] { "a" } },
+            "Fresh\nMinecraft official · Fabric 0.17.0\nAlpha release-a");
+        if (!direct)
+            script.Call("install_mod", new { instanceName = "Fresh", versionId = "a" });
+        await RunAsync(_ => ApprovalDecision.Once);
+
+        Assert.Equal("fabric_api_disabled", Results.Last().ErrorCode);
+        Assert.Empty(instances.CreatedInstances);
+        Assert.Equal(direct ? 0 : 1, instances.DeleteCallCount);
+        if (direct)
+            Assert.Empty(Approvals);
+    }
+
+    [Theory]
+    [InlineData("versionId", "a-7")]
+    [InlineData("versionNumber", "release-a-7")]
+    public async Task ExactModOutsideRecentResultsIsScopedToHistoricalGameAndLoader(string field, string value)
+    {
+        catalog.EmptyInstance = true;
+        script.Call("resolve_target_versions", new { minecraftVersion = "1.21.8", loader = "neoforge" });
+        script.Call("search_mods", new { query = "a" });
+        script.Call("get_mod_versions", new Dictionary<string, string> { ["projectId"] = "a", [field] = value });
+        script.Call("list_instances", new { });
+        script.Call("create_instance", new { instanceName = "Fresh", versionIds = new[] { "a-7" } },
+            "Fresh\nMinecraft 1.21.8 · NeoForge 21.8.1\nAlpha release-a-7");
+        script.Call("install_mod", new { instanceName = "Fresh", versionId = "a-7" });
+        script.Call("get_instance_mods", new { instanceName = "Fresh" });
+        await RunAsync(_ => ApprovalDecision.Once);
+
+        Assert.All(Results, r => Assert.Equal(ToolStage.Completed, r.Stage));
+        Assert.Equal("1.21.8", catalog.Search!.MinecraftVersion);
+        Assert.Equal("1.21.8", catalog.Lookup!.MinecraftVersion);
+        Assert.Equal(LoaderKind.NeoForge, catalog.Search.Loader);
+        Assert.Equal(LoaderKind.NeoForge, catalog.Lookup.Loader);
+        Assert.Equal(LoaderKind.NeoForge, instances.LastLoader);
+        Assert.Empty(script.ApiRequests);
+        Assert.Contains("\"selectedVersionId\":\"a-7\"", Results.ElementAt(2).Result);
+        Assert.Equal("Alpha release-a-7", Assert.Single(Approvals.First().Tool!.Preview!.PlannedMods!));
+        Assert.Equal("a-7", Assert.Single(catalog.Installed));
+    }
+
+    [Fact]
+    public async Task DependencyRecommendationCannotUpgradePinnedApi()
+    {
+        catalog.RequiresApi = true;
+        script.Call("resolve_target_versions", new { minecraftVersion = "1.21.8", fabricApiVersion = "pinned" });
+        script.Call("list_instances", new { });
+        script.Call("search_mods", new { query = "a" });
+        script.Call("get_mod_versions", new { projectId = "a" });
+        script.Call("create_instance", new { instanceName = "Fresh", versionIds = new[] { "a" } },
+            "Fresh\nMinecraft 1.21.8 · Fabric 0.17.0 · Fabric API 0.129+1.21.8\nAlpha release-a");
+        script.Call("install_mod", new { instanceName = "Fresh", versionId = "a" });
+        script.Call("get_instance_mods", new { instanceName = "Fresh" });
+        await RunAsync(_ => ApprovalDecision.Once);
+
+        Assert.Equal("pinned", instances.LastFabricApiVersionId);
+        Assert.Contains("\"verified\":true", Results.Last().Result);
+        Assert.DoesNotContain("automatic.jar", Results.Last().Result);
+    }
+
+    [Fact]
+    public async Task NewTargetRejectsOldChoicesAndMinecraftIdEmbeddedOnlyInApiVersion()
+    {
+        script.Call("resolve_target_versions", new { });
+        script.Call("list_instances", new { });
+        script.Call("search_mods", new { query = "a" });
+        script.Call("get_mod_versions", new { projectId = "a" });
+        script.Call("resolve_target_versions", new { minecraftVersion = "1.21.8", fabricApiVersion = "pinned" });
+        var create = new { instanceName = "Fresh", versionIds = new[] { "a" } };
+        script.Call("create_instance", create, "Fresh\nMinecraft 1.21.80 · Fabric 0.17.0 · Fabric API 0.129+1.21.8\nAlpha release-a");
+        script.Call("create_instance", create, "Fresh\nMinecraft 1.21.8 · Fabric 0.17.0 · Fabric API 0.129+1.21.8\nAlpha release-a");
+        await RunAsync(_ => ApprovalDecision.Once);
+
+        Assert.Equal("present_visible_plan_first", Results.ElementAt(5).ErrorCode);
+        Assert.Equal("unknown_version", Results.Last().ErrorCode);
+        Assert.Empty(Approvals);
+        Assert.Empty(instances.CreatedInstances);
+    }
+
+    [Fact]
+    public async Task UnavailableExactModDoesNotKeepOldChoicesOrAcceptIncompatibleFiles()
+    {
+        script.Call("resolve_target_versions", new { });
+        script.Call("list_instances", new { });
+        script.Call("search_mods", new { query = "a" });
+        script.Call("get_mod_versions", new { projectId = "a" });
+        script.Call("get_mod_versions", new { projectId = "a", versionId = "wrong-game" });
+        script.Call("get_mod_versions", new { projectId = "a", versionId = "wrong-loader" });
+        script.Call("create_instance", new { instanceName = "Fresh", versionIds = new[] { "a" } }, Plan);
+        await RunAsync(_ => ApprovalDecision.Once);
+
+        Assert.All(Results.Skip(4).Take(2), r => Assert.Equal("mod_version_not_found", r.ErrorCode));
+        Assert.Equal("unknown_version", Results.Last().ErrorCode);
+        Assert.Empty(Approvals);
     }
 
     [Fact]
@@ -108,7 +329,7 @@ public sealed class AgentToolTests : TestTempDirectory
         catalog.BetaOnly = true;
         Prepare(version: "obsolete");
         script.Call("create_instance", new { instanceName = "Fresh", versionIds = new[] { "beta-a" } },
-            "Fresh: Minecraft official, Fabric stable, API basic. Alpha only (beta).");
+            "Fresh\n" + DefaultTarget + "\nAlpha beta-beta-a (beta).");
         script.Call("install_mod", new { instanceName = "Fresh", versionId = "b" });
         script.Text("I am done before verification.");
         script.Call("install_mod", new { instanceName = "Fresh", versionId = "beta-a" });
@@ -247,7 +468,9 @@ public sealed class AgentToolTests : TestTempDirectory
 
     [Theory]
     [InlineData("I will look for mods", "a", "present_visible_plan_first")]
-    [InlineData("Fresh: Minecraft official, Fabric stable, API basic. Alpha only.", "a", "present_visible_plan_first")]
+    [InlineData("Fresh\n" + DefaultTarget + "\nAlpha release-a only.", "a", "present_visible_plan_first")]
+    [InlineData("Fresh\n" + DefaultTarget + "\nAlpha release-a2, Beta release-b", "a", "present_visible_plan_first")]
+    [InlineData("Fresh\nMinecraft official · Forge 0.17.0 · Fabric API basic\nAlpha release-a, Beta release-b", "a", "present_visible_plan_first")]
     [InlineData(Plan, "alpha-a", "unknown_version")]
     [InlineData(Plan, "invented", "unknown_version")]
     public async Task NoApprovalForUntrustedPreflight(string plan, string version, string reason)
@@ -257,6 +480,76 @@ public sealed class AgentToolTests : TestTempDirectory
         Assert.Equal(reason, Results.Last().ErrorCode);
         Assert.Empty(Approvals);
         Assert.Equal(0, instances.CreateCallCount);
+    }
+
+    [Fact]
+    public async Task VisiblePlanIgnoresTitleEmojiMarkdownEmphasisAndDashFormatting()
+    {
+        catalog.ModATitle = "Jade 🔍";
+        script.Call("resolve_target_versions", new { });
+        script.Call("list_instances", new { });
+        script.Call("search_mods", new { query = "a" });
+        script.Call("search_mods", new { query = "b" });
+        script.Call("get_mod_versions", new { projectId = "a" });
+        script.Call("get_mod_versions", new { projectId = "b" });
+        script.Call("create_instance", new { instanceName = "Fresh", versionIds = new[] { "a", "b" } },
+            "Fresh\n**" + DefaultTarget + "**\n- **Jade** — release-a（beta）\n- Beta release-b。");
+        await RunAsync(_ => ApprovalDecision.Rejected);
+
+        var preview = Assert.Single(Approvals).Tool!.Preview!;
+        Assert.Equal(new[] { "Jade 🔍 release-a", "Beta release-b" }, preview.PlannedMods);
+    }
+
+    [Fact]
+    public async Task ToolOnlyReplyKeepsPreviouslyVisiblePlan()
+    {
+        script.Call("resolve_target_versions", new { });
+        script.Call("list_instances", new { });
+        script.Call("search_mods", new { query = "a" });
+        script.Call("search_mods", new { query = "b" });
+        script.Call("get_mod_versions", new { projectId = "a" }, Plan);
+        script.Call("get_mod_versions", new { projectId = "b" });
+        script.Call("create_instance", new { instanceName = "Fresh", versionIds = new[] { "a", "b" } });
+        await RunAsync(_ => ApprovalDecision.Rejected);
+
+        Assert.Single(Approvals);
+        Assert.Empty(instances.CreatedInstances);
+    }
+
+    [Fact]
+    public async Task RepeatedPlanRejectionsReturnDetailsAndStopAfterRetryLimit()
+    {
+        script.Call("resolve_target_versions", new { });
+        script.Call("list_instances", new { });
+        script.Call("search_mods", new { query = "a" });
+        script.Call("search_mods", new { query = "b" });
+        script.Call("get_mod_versions", new { projectId = "a" });
+        script.Call("get_mod_versions", new { projectId = "b" });
+        var incomplete = "Fresh\n" + DefaultTarget + "\nAlpha release-a only.";
+        for (var i = 0; i < AgentLoop.MaximumPlanRejections + 2; i++)
+            script.Call("create_instance", new { instanceName = "Fresh", versionIds = new[] { "a", "b" } }, incomplete);
+        await RunAsync(_ => ApprovalDecision.Once);
+
+        var failures = Results.Where(result => result.ErrorCode == "present_visible_plan_first").ToArray();
+        Assert.Equal(AgentLoop.MaximumPlanRejections, failures.Length);
+        Assert.Contains("\"reason\":\"plan_missing_mod_label\"", failures[0].Result);
+        Assert.Contains("\"missing\":[\"Beta release-b\"]", failures[0].Result);
+        Assert.Empty(Approvals);
+        Assert.Empty(instances.CreatedInstances);
+        Assert.Contains("本轮工具已关闭", script.Requests.Last().GetProperty("messages")[0].GetProperty("content").GetString());
+    }
+
+    [Fact]
+    public async Task BatchReadOnlyCallsInOneReplyRunAndPromptExplicitlyAllowsBatching()
+    {
+        script.Calls("",
+            ("resolve_target_versions", new { }),
+            ("list_instances", new { }));
+        await RunAsync(_ => throw new InvalidOperationException());
+
+        Assert.Equal(2, Results.Count());
+        Assert.All(Results, result => Assert.Equal(ToolStage.Completed, result.Stage));
+        Assert.Contains("批量", script.Requests[0].GetProperty("messages")[0].GetProperty("content").GetString());
     }
 
     [Fact]
@@ -311,7 +604,7 @@ public sealed class AgentToolTests : TestTempDirectory
 
     private void Prepare(string plan = Plan, string version = "a", bool separatePlan = false)
     {
-        script.Call("get_latest_versions", new { });
+        script.Call("resolve_target_versions", new { });
         script.Call("list_instances", new { });
         foreach (var project in new[] { "a", "b" })
         {
@@ -331,10 +624,19 @@ public sealed class AgentToolTests : TestTempDirectory
         ChatSession? history = null)
     {
         var settings = new TestSettingsService(new());
-        var loader = new FakeLoaderProvider { Kind = LoaderKind.Fabric, LoaderVersions = [new("preview", false), new("stable")] };
+        var loader = new FakeLoaderProvider
+        {
+            Kind = LoaderKind.Fabric,
+            LoaderVersions = [new("0.18.0", false), new("0.17.0"), new("0.16.0"), new("0.15.9")]
+        };
         using var http = new HttpClient(script);
+        var versions = new TargetVersionCatalog(catalog, [loader,
+            new FakeLoaderProvider { Kind = LoaderKind.NeoForge, LoaderVersions = [new("21.8.1")] },
+            new FakeLoaderProvider { Kind = LoaderKind.Quilt, IsImplemented = false },
+            new FakeLoaderProvider { Kind = LoaderKind.Vanilla }], new ModrinthService(http), settings);
         var registry = new AgentToolRegistry([
-            new LatestVersionsTool(catalog, [loader], new ModrinthService(http), settings),
+            new ListMinecraftVersionsTool(versions), new GetLoaderVersionsTool(versions),
+            new ResolveTargetVersionsTool(versions),
             new ListInstancesTool(instances, settings, catalog), new SearchModsTool(catalog), new ModVersionsTool(catalog),
             new InstanceModsTool(instances, settings, catalog), new CreateInstanceTool(instances, settings, catalog),
             new InstallModTool(instances, settings, catalog, catalog, catalog)
@@ -345,7 +647,7 @@ public sealed class AgentToolTests : TestTempDirectory
             NullLogger<AgentLoop>.Instance);
         using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var session = history ?? ChatSession.Create();
-        await loop.RunAsync(session, new("http://localhost:11434/v1", "model", false), history is null ? "make a client" : "继续", e =>
+        await loop.RunAsync(session, new("http://localhost:8888/v1", "model", false), history is null ? "make a client" : "继续", e =>
         {
             events.Add(e);
             if (e.Kind != AgentEventKind.ApprovalRequested)
@@ -369,31 +671,54 @@ public sealed class AgentToolTests : TestTempDirectory
 
     private sealed class Script : HttpMessageHandler
     {
-        private readonly Queue<string> responses = [];
+        private readonly Queue<Func<JsonElement, string>> responses = [];
         public List<JsonElement> Requests { get; } = [];
+        public List<Uri> ApiRequests { get; } = [];
 
         private static string Chunk(object delta, string? finish_reason = null) =>
             "data: " + JsonSerializer.Serialize(new { choices = new[] { new { delta, finish_reason } } }) + "\n\n";
 
-        public void Text(string content) => responses.Enqueue(Chunk(new { content }, "stop"));
-        public void ReasoningOnly() => responses.Enqueue(Chunk(new { reasoning_content = "private-reasoning" }, "stop"));
+        public void Text(string content) => responses.Enqueue(_ => Chunk(new { content }, "stop"));
+        public void ReasoningOnly() => responses.Enqueue(_ => Chunk(new { reasoning_content = "private-reasoning" }, "stop"));
 
-        public void Call(string name, object args, string text = "")
+        public void Call(string name, object args, string text = "") => Call(name, _ => args, text);
+
+        public void Call(string name, Func<JsonElement, object> args, string text = "")
         {
-            var data = JsonSerializer.Serialize(args);
             var id = $"call_{responses.Count}";
-            responses.Enqueue(Chunk(new { reasoning_content = "private-reasoning" }) + Chunk(new { content = text }) +
-                Chunk(new { tool_calls = new[] { new { index = 0, id, function = new { name, arguments = data[..1] } } } }) +
-                Chunk(new { tool_calls = new[] { new { index = 0, function = new { arguments = data[1..] } } } }, "tool_calls"));
+            responses.Enqueue(request =>
+            {
+                var data = JsonSerializer.Serialize(args(request));
+                return Chunk(new { reasoning_content = "private-reasoning" }) + Chunk(new { content = text }) +
+                    Chunk(new { tool_calls = new[] { new { index = 0, id, function = new { name, arguments = data[..1] } } } }) +
+                    Chunk(new { tool_calls = new[] { new { index = 0, function = new { arguments = data[1..] } } } }, "tool_calls");
+            });
+        }
+
+        public void Calls(string text, params (string Name, object Args)[] calls)
+        {
+            var id = $"batch_{responses.Count}";
+            var chunks = calls.Select((call, index) => new
+            {
+                index, id = $"{id}_{index}",
+                function = new { name = call.Name, arguments = JsonSerializer.Serialize(call.Args) }
+            }).ToArray();
+            responses.Enqueue(_ => Chunk(new { content = text }) + Chunk(new { tool_calls = chunks }, "tool_calls"));
         }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             if (request.Method == HttpMethod.Get)
+            {
+                ApiRequests.Add(request.RequestUri!);
                 return new(HttpStatusCode.OK) { Content = new StringContent(
-                    """[{"id":"lib","version_number":"basic","version_type":"release","files":[{}]}]""") };
+                    """
+                    [{"id":"pinned","version_number":"0.129+1.21.8","version_type":"beta","files":[{}]},
+                     {"id":"lib","version_number":"basic","version_type":"release","files":[{}]}]
+                    """) };
+            }
             Requests.Add(JsonSerializer.Deserialize<JsonElement>(await request.Content!.ReadAsStringAsync(ct)));
-            var answer = responses.TryDequeue(out var next) ? next : Chunk(new { content = "summary" }, "stop");
+            var answer = responses.TryDequeue(out var next) ? next(Requests[^1]) : Chunk(new { content = "summary" }, "stop");
             return new(HttpStatusCode.OK) { Content = new StringContent(answer + "data: [DONE]\n\n") };
         }
     }
@@ -402,48 +727,62 @@ public sealed class AgentToolTests : TestTempDirectory
     {
         public bool Fail { get; set; }
         public bool BetaOnly { get; set; }
+        public string? ModATitle { get; set; }
+        public ResourceCatalogSearchRequest? Search { get; private set; }
+        public ResourceProjectVersionsRequest? Lookup { get; private set; }
+        public bool EmptyInstance { get; set; }
+        public bool RequiresApi { get; set; }
+        public bool InstallsApiTransitively { get; set; }
         public List<string> Installed { get; } = [];
         private readonly List<LocalMod> mods = [new() { FileName = "library.jar", IsEnabled = true }];
 
         public Task<IReadOnlyList<MinecraftVersionInfo>> GetVersionsAsync(DownloadSourcePreference preference,
             CancellationToken ct, int limit) => Task.FromResult<IReadOnlyList<MinecraftVersionInfo>>([
-                new("snapshot", "snapshot", false), new("official", "release", false)
+                new("snapshot", "snapshot", false, DateTimeOffset.UnixEpoch.AddDays(2)),
+                new("1.21.8", "release", false, DateTimeOffset.UnixEpoch),
+                new("official", "release", false, DateTimeOffset.UnixEpoch.AddDays(1))
             ]);
 
         public Task<ResourceCatalogSearchResult> SearchModsAsync(ResourceCatalogSearchRequest request, CancellationToken ct)
         {
+            Search = request;
             var id = request.Query[^1..];
             return Task.FromResult(new ResourceCatalogSearchResult
             {
-                Projects = [new() { ProjectId = id, Title = id == "a" ? "Alpha" : "Beta", Source = ResourceProjectSource.Modrinth }]
+                Projects = [new() { ProjectId = id, Title = id == "a" ? ModATitle ?? "Alpha" : "Beta", Source = ResourceProjectSource.Modrinth }]
             });
         }
 
         public Task<ResourceProjectVersionsResult> GetProjectVersionsAsync(ResourceProjectVersionsRequest request,
             CancellationToken ct)
         {
-            ResourceProjectVersion Version(string id, string type) => new()
+            Lookup = request;
+            ResourceProjectVersion Version(string id, string type, string? game = null, string? loader = null) => new()
             {
                 VersionId = id, VersionNumber = type + "-" + id, VersionType = type, FileName = id + ".jar",
-                ExpectedFileSize = 2048, Loaders = ["fabric"], GameVersions = ["official"]
+                ExpectedFileSize = 2048, Loaders = [loader ?? request.Loader.ToString().ToLowerInvariant()],
+                GameVersions = [game ?? request.MinecraftVersion],
+                RequiredDependencies = RequiresApi ? [new() { Project = new() { Slug = "fabric-api" } }] : []
             };
             return Task.FromResult(new ResourceProjectVersionsResult
             {
                 Versions = BetaOnly && request.ProjectId == "a"
                     ? [Version("beta-a", "beta")]
-                    : [Version(request.ProjectId, "release"), Version("beta-" + request.ProjectId, "beta"),
-                        Version("alpha-" + request.ProjectId, "alpha")]
+                    : [Version("wrong-game", "release", game: "other"), Version("wrong-loader", "release", loader: "other"),
+                        Version(request.ProjectId, "release"), Version("beta-" + request.ProjectId, "beta"),
+                        Version("alpha-" + request.ProjectId, "alpha"),
+                        .. Enumerable.Range(1, 7).Select(i => Version($"{request.ProjectId}-{i}", "release"))]
             });
         }
 
         public Task<ResourceDependencyInstallPlan> CreatePlanAsync(ResourceProjectVersion version, GameInstance instance,
             CancellationToken ct) => Task.FromResult(new ResourceDependencyInstallPlan([], mods.Count > 1 ? [] :
-                [new(new(), null, null, ResourceDependencyRequirementState.Missing)]));
+                [new(version.RequiredDependencies.FirstOrDefault() ?? new(), null, null, ResourceDependencyRequirementState.Missing)]));
 
         public Task InstallRequiredDependenciesAsync(IReadOnlyList<ResourceDependencyInstallCandidate> dependencies,
             GameInstance instance, IProgress<ResourceDependencyInstallProgress>? progress, CancellationToken cancellationToken)
         {
-            mods.Add(new() { FileName = "automatic.jar", IsEnabled = true });
+            mods.Add(new() { FileName = "automatic.jar", IsEnabled = true, ModId = InstallsApiTransitively ? "fabric-api" : null });
             return Task.CompletedTask;
         }
 
@@ -457,7 +796,7 @@ public sealed class AgentToolTests : TestTempDirectory
         }
 
         public Task<IReadOnlyList<LocalMod>> GetModsAsync(GameInstance instance, CancellationToken ct) =>
-            Task.FromResult<IReadOnlyList<LocalMod>>(mods.ToArray());
+            Task.FromResult<IReadOnlyList<LocalMod>>(EmptyInstance ? mods.Skip(1).ToArray() : mods.ToArray());
 
         public Task<string> DownloadProjectVersionAsync(ResourceProjectVersion version, string path, CancellationToken ct) =>
             throw new NotSupportedException();

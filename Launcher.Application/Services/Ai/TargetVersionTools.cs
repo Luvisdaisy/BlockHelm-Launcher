@@ -1,0 +1,163 @@
+/*
+ * BlockHelm Launcher
+ * Copyright (C) 2026 Quan Zhou
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+
+using System.Text.Json;
+using Launcher.Domain.Models;
+
+namespace Launcher.Application.Services.Ai;
+
+// The tools are singletons. Keep catalog snapshots on the turn so discovery, paging and
+// resolution use the same data without sharing a user's settings or choices across runs.
+public sealed class TargetVersionCatalog(IGameVersionService versions, IEnumerable<ILoaderProvider> loaders,
+    IModrinthService modrinth, ISettingsService settings)
+{
+    private readonly Dictionary<string, ILoaderProvider> providers = loaders.Where(p => p.IsImplemented)
+        .ToDictionary(p => p.Kind.ToString().ToLowerInvariant(), StringComparer.Ordinal);
+
+    internal ILoaderProvider Provider(string? name) =>
+        providers.GetValueOrDefault(name ?? "fabric") ?? throw new ToolException("unsupported_loader");
+
+    internal async Task<MinecraftVersionInfo[]> GamesAsync(AgentToolContext context, CancellationToken ct)
+    {
+        if (context.Games is not null)
+            return context.Games;
+        var prefs = await settings.LoadAsync(ct);
+        var games = await versions.GetVersionsAsync(prefs.DownloadSourcePreference, ct, prefs.DownloadSpeedLimitMbPerSecond);
+        return context.Games = games.OrderByDescending(game => game.ReleaseTime).ToArray();
+    }
+
+    internal async Task<IReadOnlyList<LoaderVersionInfo>> LoadersAsync(AgentToolContext context, string game,
+        ILoaderProvider provider, CancellationToken ct)
+    {
+        if (provider.Kind == LoaderKind.Vanilla)
+            return [];
+        if (context.Loaders.TryGetValue((game, provider.Kind), out var available))
+            return available;
+        var prefs = await settings.LoadAsync(ct);
+        var choices = await provider.GetLoaderVersionsAsync(game,
+            prefs.DownloadSourcePreference, ct, prefs.DownloadSpeedLimitMbPerSecond);
+        return context.Loaders[(game, provider.Kind)] = choices.Where(v => !string.IsNullOrWhiteSpace(v.Version)).ToArray();
+    }
+
+    internal async Task<ModrinthVersionInfo[]> ApisAsync(AgentToolContext context, string game, CancellationToken ct)
+    {
+        if (context.FabricApis.TryGetValue(game, out var available))
+            return available;
+        var apis = await modrinth.GetFabricApiVersionsAsync(game, ct);
+        return context.FabricApis[game] = apis.Where(api => !string.IsNullOrWhiteSpace(api.VersionId)
+            && !string.IsNullOrWhiteSpace(api.VersionNumber)).ToArray();
+    }
+
+    internal static ToolResult UnknownGame(MinecraftVersionInfo[] games, string? requested)
+    {
+        var end = requested?.LastIndexOf('.') ?? -1;
+        var prefix = end > 0 ? requested![..end] : requested;
+        return ToolResult.Failure(requested is null ? "no_official_release" : "minecraft_version_not_found",
+            games.OrderByDescending(g => prefix is not null && g.Name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                .ThenByDescending(g => g.Type.Equals("release", StringComparison.OrdinalIgnoreCase))
+                .Take(8).Select(g => new { id = g.Name, g.Type }));
+    }
+}
+
+public sealed class ListMinecraftVersionsTool(TargetVersionCatalog catalog)
+    : AgentTool("list_minecraft_versions",
+        "Find official Minecraft IDs by substring and type, newest first. Pass nextOffset as offset for more. Does not change the target.",
+        false, Text("query", optional: true), Text("type", optional: true, values: ["release", "snapshot", "old_beta", "old_alpha"]),
+        Integer("limit", 1, 50), Integer("offset", 0, 100000))
+{
+    public override async Task<ToolResult> ExecuteAsync(JsonElement args, AgentToolContext context,
+        IProgress<ToolProgress> progress, CancellationToken cancellationToken)
+    {
+        var games = await catalog.GamesAsync(context, cancellationToken);
+        var query = Optional(args, "query");
+        var type = Optional(args, "type");
+        var offset = args.TryGetProperty("offset", out var start) ? start.GetInt32() : 0;
+        var limit = args.TryGetProperty("limit", out var count) ? count.GetInt32() : 20;
+        var matches = games.Where(g => (query is null || g.Name.Contains(query, StringComparison.OrdinalIgnoreCase))
+            && (type is null || g.Type.Equals(type, StringComparison.OrdinalIgnoreCase)))
+            .OrderByDescending(g => g.Name == query).ToArray();
+        return ToolResult.Success(new
+        {
+            versions = matches.Skip(offset).Take(limit).Select(g => new { id = g.Name, g.Type }),
+            nextOffset = offset + limit < matches.Length ? offset + limit : (int?)null
+        });
+    }
+}
+
+public sealed class GetLoaderVersionsTool(TargetVersionCatalog catalog)
+    : AgentTool("get_loader_versions",
+        "List loader versions (default fabric) and applicable Fabric API IDs for an exact Minecraft ID. " +
+        "For ranges choose a satisfying concrete version. Pass nextOffset as offset for more. Does not change the target.",
+        false, Text("minecraftVersion"), LoaderField(), Integer("limit", 1, 20), Integer("offset", 0, 100000))
+{
+    public override async Task<ToolResult> ExecuteAsync(JsonElement args, AgentToolContext context,
+        IProgress<ToolProgress> progress, CancellationToken cancellationToken)
+    {
+        var provider = catalog.Provider(Optional(args, "loader"));
+        var game = Field(args, "minecraftVersion");
+        var games = await catalog.GamesAsync(context, cancellationToken);
+        if (!games.Any(g => g.Name == game))
+            return TargetVersionCatalog.UnknownGame(games, game);
+        var available = await catalog.LoadersAsync(context, game, provider, cancellationToken);
+        ModrinthVersionInfo[] apis = provider.Kind == LoaderKind.Fabric
+            ? await catalog.ApisAsync(context, game, cancellationToken) : [];
+        var offset = args.TryGetProperty("offset", out var start) ? start.GetInt32() : 0;
+        var limit = args.TryGetProperty("limit", out var count) ? count.GetInt32() : 16;
+        return ToolResult.Success(new
+        {
+            minecraftVersion = game, loader = provider.Kind.ToString().ToLowerInvariant(),
+            loaderVersions = available.Skip(offset).Take(limit),
+            fabricApiVersions = apis.Skip(offset).Take(limit).Select(a => new { a.VersionId, a.VersionNumber, a.IsStable }),
+            nextOffset = offset + limit < Math.Max(available.Count, apis.Length) ? offset + limit : (int?)null
+        });
+    }
+}
+
+public sealed class ResolveTargetVersionsTool(TargetVersionCatalog catalog)
+    : AgentTool("resolve_target_versions",
+        "Resolve and activate exact Minecraft and loader versions. Defaults: newest release, fabric, first stable loader. " +
+        "fabricApiVersion (Fabric only): exact compatible version ID, latest_stable (default) or none. " +
+        "No ranges or fallback. Replaces all prior mod choices. Copy planLine verbatim into the visible plan.",
+        false, Text("minecraftVersion", optional: true), LoaderField(), Text("loaderVersion", optional: true),
+        Text("fabricApiVersion", optional: true))
+{
+    public override async Task<ToolResult> ExecuteAsync(JsonElement args, AgentToolContext context,
+        IProgress<ToolProgress> progress, CancellationToken cancellationToken)
+    {
+        context.ClearTarget();
+        var provider = catalog.Provider(Optional(args, "loader"));
+        var requested = Optional(args, "minecraftVersion");
+        var games = await catalog.GamesAsync(context, cancellationToken);
+        var game = games.FirstOrDefault(g => requested is null
+            ? g.Type.Equals("release", StringComparison.OrdinalIgnoreCase) : g.Name == requested)?.Name;
+        if (game is null)
+            return TargetVersionCatalog.UnknownGame(games, requested);
+
+        var loaderVersion = Optional(args, "loaderVersion");
+        var available = await catalog.LoadersAsync(context, game, provider, cancellationToken);
+        var loader = available.FirstOrDefault(v => loaderVersion is null ? v.IsStable : v.Version == loaderVersion);
+        if (loader is null && (provider.Kind != LoaderKind.Vanilla || loaderVersion is not null))
+            return ToolResult.Failure(loaderVersion is null ? "no_stable_loader" : "loader_version_not_found",
+                available.Take(10));
+
+        ModrinthVersionInfo? api = null;
+        var apiId = Optional(args, "fabricApiVersion");
+        if (provider.Kind != LoaderKind.Fabric && apiId is not (null or "none"))
+            return ToolResult.Failure("fabric_api_requires_fabric", new[] { "none" });
+        if (provider.Kind == LoaderKind.Fabric && apiId != "none")
+        {
+            var apis = await catalog.ApisAsync(context, game, cancellationToken);
+            var stable = apiId is null or "latest_stable";
+            api = apis.FirstOrDefault(a => stable ? a.IsStable : a.VersionId == apiId);
+            if (api is null)
+                return ToolResult.Failure(stable ? "no_stable_fabric_api" : "fabric_api_version_not_found",
+                    apis.Take(8).Select(a => new { a.VersionId, a.VersionNumber, a.IsStable }));
+        }
+
+        var target = context.ActivateTarget(game, provider.Kind, loader?.Version, api);
+        return ToolResult.Success(target.Details);
+    }
+}
