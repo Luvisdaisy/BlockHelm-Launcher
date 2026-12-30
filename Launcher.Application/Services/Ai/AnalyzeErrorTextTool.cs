@@ -35,8 +35,9 @@ public sealed class AnalyzeErrorTextTool(ILaunchErrorTextAnalyzer analyzer)
     public override Task<ToolResult> ExecuteAsync(JsonElement args, AgentToolContext context,
         IProgress<ToolProgress> progress, CancellationToken cancellationToken)
     {
-        var repair = context.Cycle;
-        context.Closed = repair is null;
+        var repair = context.RepairState.Cycle;
+        if (repair is null)
+            context.Lifetime.CloseTask();
         var text = AgentPrompt.Limit(repair is null ? context.UserText :
             repair.Diagnosis.Diagnosis + "\n" + repair.Diagnosis.Logs, 8192);
         var analysis = analyzer.Analyze(text);

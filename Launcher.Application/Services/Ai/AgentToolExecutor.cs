@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: GPL-3.0-only
  */
 
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text.Json;
 using Launcher.Domain.Models.Ai;
@@ -11,14 +12,21 @@ using Microsoft.Extensions.Logging;
 
 namespace Launcher.Application.Services.Ai;
 
-public sealed partial class AgentLoop
+public sealed class AgentToolExecutor(IAgentToolRegistry registry, IAgentAuditLogger audit,
+    ILogger<AgentToolExecutor> logger, RepairCoordinator? repairs = null)
 {
-    private async Task<ChatMessage> ExecuteAsync(ChatSession session, ToolExecution request,
+    private readonly ConcurrentDictionary<Guid, TaskCompletionSource<ApprovalDecision>> pending = new();
+
+    internal bool Decide(Guid messageId, ApprovalDecision decision) =>
+        decision is ApprovalDecision.Once or ApprovalDecision.Rejected
+        && pending.TryGetValue(messageId, out var gate) && gate.TrySetResult(decision);
+
+    internal async Task<ChatMessage> ExecuteAsync(ChatSession session, ToolExecution request,
         AgentToolContext context, IReadOnlyList<AgentToolDefinition> offered,
         Action<AgentEvent> publish, CancellationToken ct)
     {
-        var message = Next(session, ChatRole.Tool, []);
-        var cycle = context.Cycle;
+        var message = session.Next(ChatRole.Tool, []);
+        var cycle = context.RepairState.Cycle;
         var repairWrite = cycle is not null && request.RequiresApproval;
         var execution = repairWrite ? request with { RepairRound = cycle!.Round, RepairLimit = cycle.Options.MaxRounds } : request;
         var dispatched = false;
@@ -67,9 +75,9 @@ public sealed partial class AgentLoop
             registry.Tools.ContainsKey(request.Name) ? request.Name : "unknown", request.RequiresApproval);
         try
         {
-            if (context.Closed || context.Verified)
+            if (context.ToolsDisabled)
                 throw new ToolException(request.Name == "install_mod" ? "version_not_in_approved_plan" : "tools_disabled");
-            if (context.Created is not null && request.Name is not ("install_mod" or "get_instance_mods"))
+            if (context.Build.Created is not null && request.Name is not ("install_mod" or "get_instance_mods"))
                 throw new ToolException("approved_plan_only");
             if (!registry.Tools.TryGetValue(request.Name, out var tool))
                 throw new ToolException("unknown_tool");
@@ -77,14 +85,14 @@ public sealed partial class AgentLoop
             // Providers can emit unadvertised names, including additional calls in a batch.
             // Re-evaluate the state after each result and before any tool preflight.
             if (!offered.Any(t => t.Name == request.Name) ||
-                !context.Available(registry.Definitions).Any(t => t.Name == request.Name))
+                !AgentToolAvailability.Select(context, registry.Definitions).Any(t => t.Name == request.Name))
                 throw new ToolException(request.Name switch
                 {
                     "install_mod" => "version_not_in_approved_plan",
-                    "create_instance" when context.Target is null || context.Discovery.ResolutionFailed =>
+                    "create_instance" when context.Build.Target is null || context.Build.Discovery.ResolutionFailed =>
                         "resolve_target_versions_first",
                     "create_instance" when context.Instances is null => "list_instances_first",
-                    "get_instance_mods" when context.Created is not null => "verification_failed",
+                    "get_instance_mods" when context.Build.Created is not null => "verification_failed",
                     _ => "tools_disabled"
                 });
 
@@ -101,12 +109,12 @@ public sealed partial class AgentLoop
             if (execution.Preview?.Plan is { } snapshot)
                 summary = JsonSerializer.Serialize(new { snapshot.PlanId, snapshot.Hash, snapshot.Scope,
                     versionId = tool is InstallModTool ? args.GetProperty("versionId").GetString() : null }, AgentPrompt.Json);
-            if (execution.Preview is { } preview && (context.InLaunchFlow || context.Inspection is not null))
+            if (execution.Preview is { } preview && (context.LaunchState.InLaunchFlow || context.Inspection is not null))
                 summary = SensitiveLogText.Redact(JsonSerializer.Serialize(new
                 {
                     preview.InstanceName, options = preview.LaunchOptions?.ToString(),
                     preview.Version, preview.PreviousValue, preview.SwitchesLaunchMode,
-                    context.Launch?.LaunchId, context.Repair?.VersionId,
+                    context.LaunchState.Launch?.LaunchId, context.RepairState.Plan?.VersionId,
                     updateVersion = tool is UpdateModTool ? context.Updates[args.GetProperty("updateId").GetString()!].TargetVersion.VersionId : null,
                     change = context.Inspection?.Fingerprint
                 }, AgentPrompt.Json));
@@ -119,19 +127,11 @@ public sealed partial class AgentLoop
             if (tool.RequiresApproval && execution.Preview is null)
                 throw new ToolException("missing_preview");
 
-            decision = ApprovalDecision.Automatic;
+            decision = AgentApprovalPolicy.Resolve(tool, cycle);
             if (tool.RequiresApproval)
             {
-                if (repairWrite && cycle!.Approved)
-                    decision = ApprovalDecision.ApprovedPlan;
-                else if (tool is InstallModTool)
+                if (decision == ApprovalDecision.Blocked)
                 {
-                    // Preview requires a live grant for this exact instance and version.
-                    decision = ApprovalDecision.ApprovedPlan;
-                }
-                else
-                {
-                    decision = ApprovalDecision.Blocked;
                     var gate = new TaskCompletionSource<ApprovalDecision>(TaskCreationOptions.RunContinuationsAsynchronously);
                     pending[message.Id] = gate;
                     try
@@ -159,9 +159,9 @@ public sealed partial class AgentLoop
                     dispatched = true;
                 }
                 if (tool is CreateInstanceTool)
-                    context.ApproveBuild(execution.Preview!.Plan!);
+                    context.Build.ApproveBuild(execution.Preview!.Plan!);
                 else if (tool is InstallModTool)
-                    context.Approved!.Validate(execution.Preview!.Plan!, context.Target);
+                    context.Build.Approved!.Validate(execution.Preview!.Plan!, context.Build.Target);
                 else
                     context.ApproveOnce(tool, execution.Preview!);
             }
@@ -174,10 +174,7 @@ public sealed partial class AgentLoop
             {
                 applied = true;
                 appliedEffect = result.Effect;
-                context.Closed = false;
-                context.Inspection = null;
-                context.Updates.Clear();
-                context.Repair = null;
+                context.BeginRepairVerification();
                 Report(new(ToolStage.Verifying));
                 result = await repairs!.VerifyAsync(context, execution, result, ct).ConfigureAwait(false);
             }
@@ -228,8 +225,8 @@ public sealed partial class AgentLoop
         if (repairWrite && cycle!.Attempts.LastOrDefault() is { } attempt)
             summary = JsonSerializer.Serialize(new { execution.RepairRound, attempt.Outcome, change = summary }, AgentPrompt.Json);
 
-        if (request.Name == "resolve_target_versions" && result.ErrorCode is not null && context.Created is null)
-            context.Discovery.ResolutionFailed = true;
+        if (request.Name == "resolve_target_versions" && result.ErrorCode is not null && context.Build.Created is null)
+            context.Build.Discovery.ResolutionFailed = true;
 
         var stage = result.ErrorCode switch
         {
@@ -238,8 +235,8 @@ public sealed partial class AgentLoop
             "user_rejected_stop_or_ask" => ToolStage.Rejected,
             _ => ToolStage.Failed
         };
-        var inspect = context.InspectPartialEffect;
-        context.InspectPartialEffect = null;
+        var inspect = context.Build.InspectPartialEffect;
+        context.Build.InspectPartialEffect = null;
         if (inspect is not null && stage != ToolStage.Completed)
         {
             try { result = result with { Effect = await inspect().ConfigureAwait(false) }; }
@@ -257,21 +254,21 @@ public sealed partial class AgentLoop
         if (blocked)
             result = result with { Content = JsonSerializer.Serialize(new
             {
-                error = result.ErrorCode, instance = context.Created?.Name,
-                pending = context.Closed || context.Verified ? [] : context.RemainingVersionIds
+                error = result.ErrorCode, instance = context.Build.Created?.Name,
+                pending = context.ToolsDisabled ? [] : context.Build.RemainingVersionIds
             }, AgentPrompt.Json) };
         if (auditFailed || stage is ToolStage.Rejected or ToolStage.Cancelled
-            || !blocked && result.ErrorCode is not (null or "tools_disabled" or "launch_failed") && (context.Rollback is not null ||
+            || !blocked && result.ErrorCode is not (null or "tools_disabled" or "launch_failed") && (context.Build.Rollback is not null ||
                 request.RequiresApproval && decision is ApprovalDecision.Once or ApprovalDecision.ApprovedPlan))
         {
-            context.Closed = true;
-            if (context.Rollback is not null)
+            context.Lifetime.StopRun();
+            if (context.Build.Rollback is not null)
             {
                 rollback = await RollbackAsync(session.Id, message.Id, context).ConfigureAwait(false);
                 result = result with { Content = JsonSerializer.Serialize(new
                 {
-                    error = result.ErrorCode, instance = context.Created!.Name,
-                    rollback = context.RollbackStatus, reason = context.RollbackReason,
+                    error = result.ErrorCode, instance = context.Build.Created!.Name,
+                    rollback = context.Build.RollbackStatus, reason = context.Build.RollbackReason,
                     instanceRemoved = rollback.Error == ChatError.RolledBack,
                     manualActionRequired = rollback.Error == ChatError.RollbackFailed
                 }, AgentPrompt.Json) };
@@ -345,22 +342,22 @@ public sealed partial class AgentLoop
         return AgentPrompt.Limit(SensitiveLogText.Redact(JsonSerializer.Serialize(fields, AgentPrompt.Json)), 384);
     }
 
-    private async Task<ChatPart> RollbackAsync(Guid session, Guid message, AgentToolContext context)
+    internal async Task<ChatPart> RollbackAsync(Guid session, Guid message, AgentToolContext context)
     {
         var started = DateTimeOffset.UtcNow;
         var removed = false;
-        var rollback = context.Rollback!;
-        context.Closed = true;
-        context.Rollback = null;
+        var rollback = context.Build.Rollback!;
+        context.Lifetime.StopRun();
+        context.Build.Rollback = null;
         try
         {
             removed = await rollback().ConfigureAwait(false);
             if (!removed)
-                context.RollbackReason = "delete_returned_false";
+                context.Build.RollbackReason = "delete_returned_false";
         }
         catch (Exception ex)
         {
-            context.RollbackReason = ex switch
+            context.Build.RollbackReason = ex switch
             {
                 ToolException { Code: "instance_changed" } or GameInstanceMutationConflictException => "instance_changed",
                 InstanceBusyException or IOException { HResult: unchecked((int)0x80070020) or unchecked((int)0x80070021) }
@@ -372,15 +369,15 @@ public sealed partial class AgentLoop
                 message, SafeExceptionLog.Format(ex, includeStack: false));
         }
 
-        var instance = context.Created!.Name;
-        context.RollbackStatus = removed ? "rolled_back" : "rollback_failed";
+        var instance = context.Build.Created!.Name;
+        context.Build.RollbackStatus = removed ? "rolled_back" : "rollback_failed";
         if (!removed)
             logger.LogError("AI rollback failed. Message={MessageId} Instance={Instance} Reason={Reason} ManualActionRequired=true",
-                message, SensitiveLogText.Redact(instance), context.RollbackReason);
-        var summary = JsonSerializer.Serialize(new { reason = context.RollbackReason, manualActionRequired = !removed }, AgentPrompt.Json);
+                message, SensitiveLogText.Redact(instance), context.Build.RollbackReason);
+        var summary = JsonSerializer.Serialize(new { reason = context.Build.RollbackReason, manualActionRequired = !removed }, AgentPrompt.Json);
         await AuditAsync(new(session, message, Guid.NewGuid().ToString("N"), "rollback", "write", summary,
             ApprovalDecision.Automatic, started, DateTimeOffset.UtcNow, removed ? ToolStage.Completed : ToolStage.Failed,
-            removed ? null : context.RollbackStatus, new(instance, [], removed))).ConfigureAwait(false);
+            removed ? null : context.Build.RollbackStatus, new(instance, [], removed))).ConfigureAwait(false);
         return new(ChatPartKind.Rollback, removed ? ChatPartState.Done : ChatPartState.Error,
             instance, removed ? ChatError.RolledBack : ChatError.RollbackFailed);
     }

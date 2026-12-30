@@ -22,11 +22,11 @@ public sealed class TargetVersionCatalog(IGameVersionService versions, IEnumerab
 
     internal async Task<MinecraftVersionInfo[]> GamesAsync(AgentToolContext context, CancellationToken ct)
     {
-        if (context.Games is not null)
-            return context.Games;
+        if (context.Build.Games is not null)
+            return context.Build.Games;
         var prefs = await settings.LoadAsync(ct);
         var games = await versions.GetVersionsAsync(prefs.DownloadSourcePreference, ct, prefs.DownloadSpeedLimitMbPerSecond);
-        return context.Games = games.OrderByDescending(game => game.ReleaseTime).ToArray();
+        return context.Build.Games = games.OrderByDescending(game => game.ReleaseTime).ToArray();
     }
 
     internal async Task<IReadOnlyList<LoaderVersionInfo>> LoadersAsync(AgentToolContext context, string game,
@@ -34,20 +34,20 @@ public sealed class TargetVersionCatalog(IGameVersionService versions, IEnumerab
     {
         if (provider.Kind == LoaderKind.Vanilla)
             return [];
-        if (context.Loaders.TryGetValue((game, provider.Kind), out var available))
+        if (context.Build.Loaders.TryGetValue((game, provider.Kind), out var available))
             return available;
         var prefs = await settings.LoadAsync(ct);
         var choices = await provider.GetLoaderVersionsAsync(game,
             prefs.DownloadSourcePreference, ct, prefs.DownloadSpeedLimitMbPerSecond);
-        return context.Loaders[(game, provider.Kind)] = choices.Where(v => !string.IsNullOrWhiteSpace(v.Version)).ToArray();
+        return context.Build.Loaders[(game, provider.Kind)] = choices.Where(v => !string.IsNullOrWhiteSpace(v.Version)).ToArray();
     }
 
     internal async Task<ModrinthVersionInfo[]> ApisAsync(AgentToolContext context, string game, CancellationToken ct)
     {
-        if (context.FabricApis.TryGetValue(game, out var available))
+        if (context.Build.FabricApis.TryGetValue(game, out var available))
             return available;
         var apis = await modrinth.GetFabricApiVersionsAsync(game, ct);
-        return context.FabricApis[game] = apis.Where(api => !string.IsNullOrWhiteSpace(api.VersionId)
+        return context.Build.FabricApis[game] = apis.Where(api => !string.IsNullOrWhiteSpace(api.VersionId)
             && !string.IsNullOrWhiteSpace(api.VersionNumber)).ToArray();
     }
 
@@ -128,8 +128,8 @@ public sealed class ResolveTargetVersionsTool(TargetVersionCatalog catalog)
     public override async Task<ToolResult> ExecuteAsync(JsonElement args, AgentToolContext context,
         IProgress<ToolProgress> progress, CancellationToken cancellationToken)
     {
-        var current = context.Target;
-        if (current is not null && context.Discovery.ResolutionFailed && !args.EnumerateObject().Any())
+        var current = context.Build.Target;
+        if (current is not null && context.Build.Discovery.ResolutionFailed && !args.EnumerateObject().Any())
             throw new ToolException("explicit_target_required", new { previous = current.Details });
         var requested = Optional(args, "minecraftVersion") ?? current?.Minecraft;
         var sameGame = current is not null && requested == current.Minecraft;
@@ -163,7 +163,7 @@ public sealed class ResolveTargetVersionsTool(TargetVersionCatalog catalog)
                     apis.Take(8).Select(a => new { a.VersionId, a.VersionNumber, a.IsStable }));
         }
 
-        var target = context.Discovery.Activate(game, provider.Kind, loader?.Version, api);
+        var target = context.Build.Discovery.Activate(game, provider.Kind, loader?.Version, api);
         return ToolResult.Success(target.Details);
     }
 }

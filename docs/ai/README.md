@@ -34,12 +34,14 @@
 
 ## 第一阶段交接
 
-- [ ] 分离模型循环与工具执行。
-- [ ] 提取动态工具可用性判断，保留批次提供范围和实时状态双重校验。
-- [ ] 集中审批策略，保持创建快照、修复续批和单次授权的范围。
-- [ ] 分离构建、启动、修复状态。
-- [ ] 增加工具能力和风险元数据。
-- [ ] 区分子任务与整次运行结束，阶段一不自动开启下一项写操作。
+- [x] [AgentToolExecutor](../../Launcher.Application/Services/Ai/AgentToolExecutor.cs) 接管工具执行、审批等待、审计和回滚，通过组合根注入。对话入口仍为 `IAgentLoop`。
+- [x] [AgentToolAvailability](../../Launcher.Application/Services/Ai/AgentToolAvailability.cs) 统一筛选和同批限制，执行时复核提供范围和实时状态。
+- [x] [AgentApprovalPolicy](../../Launcher.Application/Services/Ai/AgentApprovalPolicy.cs) 区分只读、批准方案和待询问操作。执行器和领域工具仍校验创建快照、修复范围和单次授权。
+- [x] [AgentBuildState](../../Launcher.Application/Services/Ai/AgentBuildState.cs) 保存构建与发现状态，启动和修复分别使用 `AgentLaunchState` 和 `AgentRepairState`。
+- [x] [工具元数据](../../Launcher.Application/Services/Ai/AgentToolMetadata.cs) 覆盖 27 个工具。分类仅供描述，授权继续以宿主策略为准，未知工具不获得额外权限。
+- [x] [AgentTaskLifetime](../../Launcher.Application/Services/Ai/AgentToolContext.cs) 分开记录任务关闭和运行停止。修复验证只能重开任务，不能撤销运行停止。构建核验后仍禁用工具。
+
+**下一步为第二阶段**。先围绕 [FabricWriteTools](../../Launcher.Application/Services/Ai/FabricWriteTools.cs) 和 [FabricQueryTools](../../Launcher.Application/Services/Ai/FabricQueryTools.cs) 提取共用安装与核验操作，保留旧工具适配，再引入宿主工作流。注意当前核验成功后才解除回滚，审批的版本和运行目录需在写入前再次核对。尚未实现自动跨任务写入或断网续装。
 
 ## 验证
 
@@ -50,5 +52,9 @@ dotnet test Launcher.Tests/Launcher.Tests.csproj --filter "FullyQualifiedName~.A
 dotnet test Launcher.sln
 git diff --check
 ```
+
+启动器占用默认输出时可追加 `-p:OutputPath=bin/AiPhase1/net8.0-windows/`。保持目录深度与默认构建一致，部分控件测试从程序集目录向上四级定位仓库。
+
+第一阶段验证使用 .NET SDK 10.0.405、已有还原缓存和独立输出目录。构建成功，全量 2060 项通过，其中 AI 筛选 151 项通过，均无跳过。NuGet 漏洞数据源不可达，未提供本机 CurseForge、MCRES BHL 密钥和 Microsoft 客户端 ID。未进行真实模型、在线登录或游戏实机验证。
 
 回归重点包括同批调用不能越权、拒绝或取消后无额外写入、绑定实例不能切换、审计失败阻断、核验前安全回滚、核验后保留成果、修复限次与脱敏。后续真实模型评测记录成功率、请求次数、耗时、Token、误报和越权写入，覆盖只推荐不安装、同名目标、批量安装、断网和中途停止。

@@ -110,7 +110,7 @@ public abstract class InstanceSettingTool(string name, string description, Agent
         if (preview != approved)
             throw new ToolException("instance_changed");
         cancellationToken.ThrowIfCancellationRequested();
-        context.Closed = true;
+        context.Lifetime.CloseTask();
         var updatedAt = instance.UpdatedAt;
         var restore = apply();
         try

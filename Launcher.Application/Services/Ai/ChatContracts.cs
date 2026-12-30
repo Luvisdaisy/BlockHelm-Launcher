@@ -106,6 +106,7 @@ public sealed record ToolResult(string Content, string? ErrorCode = null, ToolEf
 public interface IAgentTool
 {
     string Name { get; }
+    AgentToolMetadata Metadata => AgentToolMetadataCatalog.Describe(Name);
     string Description { get; }
     JsonElement Parameters { get; }
     bool RequiresApproval { get; }
@@ -135,4 +136,10 @@ public sealed record AgentAuditEntry(Guid SessionId, Guid MessageId, string Call
 public interface IAgentAuditLogger
 {
     Task AppendAsync(AgentAuditEntry entry);
+}
+
+internal static class ChatSessionExtensions
+{
+    internal static ChatMessage Next(this ChatSession session, ChatRole role, IReadOnlyList<ChatPart> parts) =>
+        new(Guid.NewGuid(), session.Messages.LastOrDefault()?.Id, DateTimeOffset.UtcNow, role, parts);
 }

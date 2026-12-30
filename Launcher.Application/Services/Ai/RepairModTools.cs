@@ -25,7 +25,7 @@ public abstract class ChangeRepairModTool(string name, string description, IModS
     {
         var instance = context.Instances!.Single();
         var file = Field(args, "fileName");
-        if (context.Cycle is null || !VersionDirectoryName.IsSafeDirectoryName(file))
+        if (context.RepairState.Cycle is null || !VersionDirectoryName.IsSafeDirectoryName(file))
             throw new ToolException("invalid_mod_target");
         var mod = (await mods.GetModsAsync(instance, ct)).SingleOrDefault(m => m.FileName == file);
         if (mod is null || (Name == "disable_mod" && !mod.IsEnabled))
@@ -37,7 +37,7 @@ public abstract class ChangeRepairModTool(string name, string description, IModS
     public override async Task<ToolPreview?> PrepareAsync(JsonElement args, AgentToolContext context, CancellationToken ct)
     {
         var target = await ResolveAsync(args, context, ct);
-        context.Cycle!.ModFingerprint = target.Hash;
+        context.RepairState.Cycle!.ModFingerprint = target.Hash;
         return target.Preview;
     }
 
@@ -48,7 +48,7 @@ public abstract class ChangeRepairModTool(string name, string description, IModS
         var instance = context.Instances!.Single();
         using var lease = activity.EnterCleanup(instance.InstanceDirectory);
         var target = await ResolveAsync(args, context, cancellationToken);
-        if (preview != target.Preview || context.Cycle!.ModFingerprint != target.Hash)
+        if (preview != target.Preview || context.RepairState.Cycle!.ModFingerprint != target.Hash)
             throw new ToolException("mod_changed");
         cancellationToken.ThrowIfCancellationRequested();
         if (Name == "disable_mod")
@@ -69,7 +69,7 @@ public sealed class AddRepairModTool(IResourceCatalogService catalog, IModServic
         var instance = context.Instances!.Single();
         var slug = Field(args, "slug");
         var id = Optional(args, "versionId");
-        if (context.Cycle is null || instance.Loader == LoaderKind.Vanilla ||
+        if (context.RepairState.Cycle is null || instance.Loader == LoaderKind.Vanilla ||
             slug.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('-' or '_')))
             throw new ToolException("invalid_mod_target");
         var project = await catalog.GetProjectAsync(new(ResourceProjectKind.Mod, ResourceProjectSource.Modrinth, slug), ct);
@@ -94,8 +94,8 @@ public sealed class AddRepairModTool(IResourceCatalogService catalog, IModServic
 
     public override async Task<ToolPreview?> PrepareAsync(JsonElement args, AgentToolContext context, CancellationToken ct)
     {
-        context.Repair = await ResolveAsync(args, context, ct);
-        return context.Repair.Preview;
+        context.RepairState.Plan = await ResolveAsync(args, context, ct);
+        return context.RepairState.Plan.Preview;
     }
 
     public override async Task<ToolResult> ExecuteAsync(JsonElement args, AgentToolContext context,
@@ -105,7 +105,7 @@ public sealed class AddRepairModTool(IResourceCatalogService catalog, IModServic
         var instance = context.Instances!.Single();
         using var lease = activity.EnterCleanup(instance.InstanceDirectory);
         var plan = await ResolveAsync(args, context, cancellationToken);
-        if (preview != plan.Preview || context.Repair?.Fingerprint != plan.Fingerprint)
+        if (preview != plan.Preview || context.RepairState.Plan?.Fingerprint != plan.Fingerprint)
             throw new ToolException("repair_plan_changed");
         await catalog.InstallProjectVersionAsync(plan.Mod!, instance, cancellationToken);
         return ToolResult.Success(new { plan.VersionId }, new(instance.Name, [plan.Mod!.FileName]));

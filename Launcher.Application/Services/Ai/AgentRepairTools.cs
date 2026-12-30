@@ -27,7 +27,7 @@ public abstract class AgentRepairTool(string name, string description, AgentLaun
     private async Task<(GameInstance Instance, LauncherSettings Settings, RepairPlan Plan)> ResolveAsync(
         AgentToolContext context, CancellationToken ct)
     {
-        if (context.Cycle is { } cycle)
+        if (context.RepairState.Cycle is { } cycle)
         {
             if (this is not InstallMissingModTool || cycle.Diagnosis.Failure is not { } diagnosis ||
                 diagnosis.Repair != Name)
@@ -37,7 +37,7 @@ public abstract class AgentRepairTool(string name, string description, AgentLaun
             return (current.Instance, current.Settings,
                 await ResolveAsync(current.Instance, current.Settings, diagnosis, ct));
         }
-        if (context.Launch is not { State: "failed", Failure: { } failure } launch ||
+        if (context.LaunchState.Launch is not { State: "failed", Failure: { } failure } launch ||
             launch.ChatId != context.ChatId || failure.Repair != Name)
             throw new ToolException("no_matching_failure");
         tracker.EnsureLatest(launch);
@@ -50,9 +50,9 @@ public abstract class AgentRepairTool(string name, string description, AgentLaun
 
     public override async Task<ToolPreview?> PrepareAsync(JsonElement args, AgentToolContext context, CancellationToken ct)
     {
-        context.Repair = null;
+        context.RepairState.Plan = null;
         var (_, _, plan) = await ResolveAsync(context, ct);
-        context.Repair = plan;
+        context.RepairState.Plan = plan;
         return plan.Preview;
     }
 
@@ -60,17 +60,17 @@ public abstract class AgentRepairTool(string name, string description, AgentLaun
         IProgress<ToolProgress> progress, CancellationToken cancellationToken)
     {
         var preview = context.ConsumeApproval(this);
-        var target = context.Cycle is null ? context.Launch!.Instance : context.Instances!.Single();
+        var target = context.RepairState.Cycle is null ? context.LaunchState.Launch!.Instance : context.Instances!.Single();
         using var lease = activity.EnterCleanup(target.InstanceDirectory);
         var (instance, prefs, plan) = await ResolveAsync(context, cancellationToken);
-        if (context.Repair?.Fingerprint != plan.Fingerprint || context.Repair.VersionId != plan.VersionId ||
-            context.Repair.ModId != plan.ModId || preview != plan.Preview)
+        if (context.RepairState.Plan?.Fingerprint != plan.Fingerprint || context.RepairState.Plan.VersionId != plan.VersionId ||
+            context.RepairState.Plan.ModId != plan.ModId || preview != plan.Preview)
             throw new ToolException("repair_plan_changed");
         cancellationToken.ThrowIfCancellationRequested();
-        if (context.Cycle is null)
+        if (context.RepairState.Cycle is null)
         {
-            tracker.MarkRepairAttempted(context.Launch!);
-            context.Closed = true;
+            tracker.MarkRepairAttempted(context.LaunchState.Launch!);
+            context.Lifetime.CloseTask();
         }
         return await ApplyAsync(instance, prefs, plan,
             new InlineProgress<LauncherProgress>(p => progress.Report(new(ToolStage.Installing, p.Percent))),

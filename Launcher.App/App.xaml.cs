@@ -184,6 +184,7 @@ public partial class App : System.Windows.Application
             services.AddSingleton<IAgentAuditLogger>(provider => new JsonlAgentAuditLogger(
                 provider.GetRequiredService<Launcher.Infrastructure.LauncherPathProvider>(),
                 typeof(App).Assembly.GetName().Version!.ToString()));
+            services.AddSingleton<AgentToolExecutor>();
             services.AddSingleton<IAgentLoop, AgentLoop>();
             services.AddSingleton<AiConfigurationViewModel>();
             services.AddSingleton<AiChatViewModel>();

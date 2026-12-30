@@ -51,7 +51,7 @@ public abstract class AgentTool(string name, string description, bool write, par
         args.TryGetProperty(field, out var value) ? value.GetString() : null;
 
     internal static ResolvedTarget Target(AgentToolContext context) =>
-        context.Target ?? throw new ToolException("resolve_target_versions_first");
+        context.Build.Target ?? throw new ToolException("resolve_target_versions_first");
 
     internal static async Task EnsureCurrentAsync(IGameInstanceService instances, ISettingsService settings,
         GameInstance instance, CancellationToken ct)
@@ -114,8 +114,8 @@ public sealed class SearchModsTool(IResourceCatalogService catalog)
             p.Kind == ResourceProjectKind.Mod && p.ProjectId.Length > 0).Take(5).ToArray();
         foreach (var project in matches)
         {
-            context.Projects[project.ProjectId] = project;
-            context.Discovery.RestoredProjects.Remove(project.ProjectId);
+            context.Build.Projects[project.ProjectId] = project;
+            context.Build.Discovery.RestoredProjects.Remove(project.ProjectId);
         }
         return ToolResult.Success(new
         {
@@ -133,7 +133,7 @@ public sealed class ModVersionsTool(IResourceCatalogService catalog)
         false, Text("projectId"), Text("versionNumber", optional: true), Text("versionId", optional: true))
 {
     public override ToolPreview? Preview(JsonElement args, AgentToolContext context) =>
-        context.Projects.TryGetValue(Field(args, "projectId"), out var project)
+        context.Build.Projects.TryGetValue(Field(args, "projectId"), out var project)
             ? new(string.Empty, Mod: project.Title) : null;
 
     public override async Task<ToolResult> ExecuteAsync(JsonElement args, AgentToolContext context,
@@ -141,7 +141,7 @@ public sealed class ModVersionsTool(IResourceCatalogService catalog)
     {
         var target = Target(context);
         var projectId = Field(args, "projectId");
-        context.Discovery.ForgetVersions(projectId);
+        context.Build.Discovery.ForgetVersions(projectId);
         var project = await ProjectAsync(catalog, context, projectId, cancellationToken);
         var id = Optional(args, "versionId");
         var number = Optional(args, "versionNumber");
@@ -181,9 +181,9 @@ public sealed class ModVersionsTool(IResourceCatalogService catalog)
             output = Describe(true);
         if (!bundled && compatible.Length > 0)
         {
-            context.Discovery.Prefer(projectId, compatible[0].VersionId);
+            context.Build.Discovery.Prefer(projectId, compatible[0].VersionId);
             foreach (var version in compatible)
-                context.Choices[version.VersionId] = new(project, version);
+                context.Build.Choices[version.VersionId] = new(project, version);
         }
         return output;
     }
@@ -191,16 +191,16 @@ public sealed class ModVersionsTool(IResourceCatalogService catalog)
     internal static async Task<ResourceProject> ProjectAsync(IResourceCatalogService catalog, AgentToolContext context,
         string projectId, CancellationToken ct)
     {
-        if (!context.Projects.TryGetValue(projectId, out var project))
+        if (!context.Build.Projects.TryGetValue(projectId, out var project))
             throw new ToolException("search_project_first", new { projectId, recovery = "search_mods" });
-        if (!context.Discovery.RestoredProjects.Contains(projectId))
+        if (!context.Build.Discovery.RestoredProjects.Contains(projectId))
             return project;
         var live = await catalog.GetProjectAsync(new ResourceProjectReference(ResourceProjectKind.Mod,
             ResourceProjectSource.Modrinth, projectId), ct);
         if (live is not { Kind: ResourceProjectKind.Mod, Source: ResourceProjectSource.Modrinth } || live.ProjectId != projectId)
             throw new ToolException("project_changed", new { projectId, recovery = "search_mods" });
-        context.Discovery.RestoredProjects.Remove(projectId);
-        return context.Projects[projectId] = live;
+        context.Build.Discovery.RestoredProjects.Remove(projectId);
+        return context.Build.Projects[projectId] = live;
     }
 
     internal static async Task<ResourceProjectVersion[]> CompatibleAsync(IResourceCatalogService catalog,
@@ -232,23 +232,23 @@ public sealed class InstanceModsTool(IGameInstanceService instances, ISettingsSe
     {
         progress.Report(new(ToolStage.Verifying));
         var name = Field(args, "instanceName");
-        var instance = context.Created ?? context.Instances?.SingleOrDefault(i => i.Name == name);
+        var instance = context.Build.Created ?? context.Instances?.SingleOrDefault(i => i.Name == name);
         if (instance is null || instance.Name != name)
             throw new ToolException("unknown_instance");
 
         await EnsureCurrentAsync(instances, settings, instance, cancellationToken);
         var installed = await mods.GetModsAsync(instance, cancellationToken);
-        if (context.Created is not null)
+        if (context.Build.Created is not null)
         {
-            context.RequireGrant(await settings.LoadAsync(cancellationToken));
+            context.Build.RequireGrant(await settings.LoadAsync(cancellationToken));
             var enabled = installed.Where(m => m.IsEnabled).Select(m => m.FileName).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            if (!context.Installed.SetEquals(context.Plan.Keys) || !context.ExpectedFiles.IsSubsetOf(enabled))
+            if (!context.Build.Installed.SetEquals(context.Build.Plan.Keys) || !context.Build.ExpectedFiles.IsSubsetOf(enabled))
                 throw new ToolException("verification_failed");
-            context.Verified = true;
+            context.Build.Verified = true;
         }
         return ToolResult.Success(new
         {
-            instance.Name, context.Verified, mods = installed.Select(m => new { m.FileName, m.IsEnabled })
+            instance.Name, context.Build.Verified, mods = installed.Select(m => new { m.FileName, m.IsEnabled })
         });
     }
 }

@@ -14,7 +14,7 @@ public sealed class InstancePlanService(TargetVersionCatalog targets, IResourceC
 {
     internal async Task<ToolPreview?> PrepareAsync(JsonElement args, AgentToolContext context, bool write, CancellationToken ct)
     {
-        var discovery = context.Discovery;
+        var discovery = context.Build.Discovery;
         var target = AgentTool.Target(context);
         if (discovery.ResolutionFailed)
             throw new ToolException("resolve_target_versions_first", new { reason = "last_resolution_failed", target.TargetId });
@@ -45,7 +45,7 @@ public sealed class InstancePlanService(TargetVersionCatalog targets, IResourceC
         // Transitional support for old clients that supplied neither a target nor a draft handle.
         // A structured selection always goes straight to the host-generated approval card.
         var legacy = write && handle.ValueKind == JsonValueKind.Undefined && !matches;
-        if (legacy && context.ProposedPlan is null)
+        if (legacy && context.Build.ProposedPlan is null)
             throw new ToolException("present_visible_plan_first", new { reason = "missing_target_handle",
                 target.TargetId, recovery = "create_instance with targetId" });
 
@@ -54,7 +54,7 @@ public sealed class InstancePlanService(TargetVersionCatalog targets, IResourceC
         var planned = new List<ModChoice>();
         foreach (var id in ids)
             planned.Add(await ChoiceAsync(context, target, id, ct));
-        if (legacy && context.ProposedPlan is { } visible)
+        if (legacy && context.Build.ProposedPlan is { } visible)
         {
             var missing = planned.Where(c => !VisiblePlanMatcher.ContainsLabel(visible.Text, c.Label) &&
                 !VisiblePlanMatcher.ContainsLabel(visible.Text, $"{c.Project.Title} {c.Version.VersionId} {c.Version.VersionNumber}"))
@@ -78,7 +78,7 @@ public sealed class InstancePlanService(TargetVersionCatalog targets, IResourceC
             matches && write ? draft!.PlanId : null);
         if (matches && write)
             build.Validate(draft!, target);
-        context.Prepared = build;
+        context.Build.Prepared = build;
         discovery.Draft = build.Snapshot;
         return build.Preview();
     }
@@ -101,24 +101,24 @@ public sealed class InstancePlanService(TargetVersionCatalog targets, IResourceC
                     a.VersionId == target.Api.VersionId && a.VersionNumber == target.Api.VersionNumber));
         if (!valid)
         {
-            context.Discovery.ResolutionFailed = true;
+            context.Build.Discovery.ResolutionFailed = true;
             throw new ToolException("target_changed", new { expected = target.Details, recovery = "resolve_target_versions" });
         }
-        context.Discovery.RestoredTarget = false;
+        context.Build.Discovery.RestoredTarget = false;
     }
 
     private async Task<ModChoice> ChoiceAsync(AgentToolContext context, ResolvedTarget target, string id, CancellationToken ct)
     {
-        if (context.Choices.TryGetValue(id, out var choice))
+        if (context.Build.Choices.TryGetValue(id, out var choice))
             return choice;
-        var discovery = context.Discovery;
+        var discovery = context.Build.Discovery;
         if (!discovery.Historical.TryGetValue(id, out var hint))
             throw new ToolException("unknown_version", new
             {
                 versionId = id, target.TargetId, approvalRequested = false,
                 reason = discovery.TargetChanged && !discovery.HasAnyVersions ? "target_changed_choices_cleared" :
                     discovery.HasAnyVersions ? "version_not_in_candidates" : "no_versions_for_target",
-                recovery = context.Projects.Count == 0 ? "search_mods then get_mod_versions" : "get_mod_versions",
+                recovery = context.Build.Projects.Count == 0 ? "search_mods then get_mod_versions" : "get_mod_versions",
                 candidates = discovery.Candidates().Take(12).Select(c => new { c.ProjectId, c.VersionId })
             });
 
@@ -128,6 +128,6 @@ public sealed class InstancePlanService(TargetVersionCatalog targets, IResourceC
         if (current is null || current.VersionNumber != hint.VersionNumber)
             throw new ToolException("version_changed", new { hint.ProjectId, versionId = id,
                 expected = hint.VersionNumber, actual = current?.VersionNumber, recovery = "get_mod_versions" });
-        return context.Choices[id] = new(project, current);
+        return context.Build.Choices[id] = new(project, current);
     }
 }

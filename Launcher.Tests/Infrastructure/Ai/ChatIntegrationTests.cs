@@ -824,8 +824,13 @@ public sealed class ChatIntegrationTests : TestTempDirectory
         return events;
     }
 
-    private AgentLoop NewLoop(ILlmClient client, IChatSessionStore store) =>
-        new(client, store, new AgentToolRegistry([]), new JsonlAgentAuditLogger(Paths, "test"), NullLogger<AgentLoop>.Instance);
+    private AgentLoop NewLoop(ILlmClient client, IChatSessionStore store)
+    {
+        var registry = new AgentToolRegistry([]);
+        var executor = new AgentToolExecutor(registry, new JsonlAgentAuditLogger(Paths, "test"),
+            NullLogger<AgentToolExecutor>.Instance);
+        return new(client, store, registry, executor, NullLogger<AgentLoop>.Instance);
+    }
 
     private sealed class TestHandler(string response, HttpStatusCode status = HttpStatusCode.OK) : HttpMessageHandler
     {

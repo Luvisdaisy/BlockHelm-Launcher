@@ -104,7 +104,7 @@ public sealed class InspectLaunchTool(AgentLaunchScope scope)
         var name = Field(args, "instanceName");
         var instance = await scope.TargetAsync(context, name, cancellationToken);
         var (intent, _, _) = await scope.ResolveAsync(instance, cancellationToken);
-        context.Intent = intent;
+        context.LaunchState.Intent = intent;
         return ToolResult.Success(intent.Summary);
     }
 }
@@ -116,7 +116,7 @@ public sealed class AuthorizeLaunchOptionTool(AgentLaunchScope scope)
 {
     public override ToolPreview Preview(JsonElement args, AgentToolContext context)
     {
-        var intent = context.Intent ?? throw new ToolException("inspect_launch_first");
+        var intent = context.LaunchState.Intent ?? throw new ToolException("inspect_launch_first");
         var option = Enum.Parse<LaunchExtras>(Field(args, "option"));
         if (!intent.Configured.HasFlag(option) || intent.Approved.HasFlag(option))
             throw new ToolException("option_unavailable");
@@ -127,10 +127,10 @@ public sealed class AuthorizeLaunchOptionTool(AgentLaunchScope scope)
         IProgress<ToolProgress> progress, CancellationToken cancellationToken)
     {
         var preview = context.ConsumeApproval(this);
-        var intent = context.Intent!;
+        var intent = context.LaunchState.Intent!;
         await scope.CheckAsync(intent, cancellationToken);
-        context.Intent = intent with { Approved = intent.Approved | preview.LaunchOptions!.Value };
-        return ToolResult.Success(context.Intent.Summary);
+        context.LaunchState.Intent = intent with { Approved = intent.Approved | preview.LaunchOptions!.Value };
+        return ToolResult.Success(context.LaunchState.Intent.Summary);
     }
 }
 
@@ -140,7 +140,7 @@ public sealed class LaunchInstanceTool(AgentLaunchScope scope, ILaunchService la
 {
     public override ToolPreview Preview(JsonElement args, AgentToolContext context)
     {
-        var intent = context.Intent ?? throw new ToolException("inspect_launch_first");
+        var intent = context.LaunchState.Intent ?? throw new ToolException("inspect_launch_first");
         var instance = intent.Instance;
         return new(instance.Name, instance.MinecraftVersion, instance.LoaderVersion, LoaderKind: instance.Loader,
             LaunchOptions: intent.Approved);
@@ -150,8 +150,8 @@ public sealed class LaunchInstanceTool(AgentLaunchScope scope, ILaunchService la
         IProgress<ToolProgress> progress, CancellationToken cancellationToken)
     {
         var approval = context.ConsumeApproval(this);
-        var intent = context.Intent!;
-        context.Intent = null;
+        var intent = context.LaunchState.Intent!;
+        context.LaunchState.Intent = null;
         if (approval.InstanceName != intent.Instance.Name || approval.LaunchOptions != intent.Approved)
             throw new ToolException("launch_settings_changed");
         var (instance, prefs, account) = await scope.CheckAsync(intent, cancellationToken);
@@ -162,15 +162,15 @@ public sealed class LaunchInstanceTool(AgentLaunchScope scope, ILaunchService la
             var session = await launcher.LaunchAsync(instance, account, prefs, null,
                 new LaunchRequestOptions { ApprovedExtras = intent.Approved }, cancellationToken);
             _ = tracker.ObserveAsync(launch, session);
-            context.Launch = tracker.Get(context.ChatId, instance.Name);
+            context.LaunchState.Launch = tracker.Get(context.ChatId, instance.Name);
         }
         catch (LaunchFailedException ex)
         {
-            context.Launch = tracker.Complete(launch, ex.Report, null, ex.InnerException as JavaRuntimeSelectionException);
+            context.LaunchState.Launch = tracker.Complete(launch, ex.Report, null, ex.InnerException as JavaRuntimeSelectionException);
         }
         catch (LaunchProcessExitedException ex)
         {
-            context.Launch = tracker.Complete(launch, ex.Report, null);
+            context.LaunchState.Launch = tracker.Complete(launch, ex.Report, null);
         }
         catch (Exception ex)
         {
@@ -179,9 +179,9 @@ public sealed class LaunchInstanceTool(AgentLaunchScope scope, ILaunchService la
                 throw new ToolException("account_unavailable");
             throw;
         }
-        return context.Launch.Failure is null
-            ? ToolResult.Success(context.Launch.Summary(), new(instance.Name, []))
-            : ToolResult.FailureWithDetails("launch_failed", context.Launch.Summary());
+        return context.LaunchState.Launch.Failure is null
+            ? ToolResult.Success(context.LaunchState.Launch.Summary(), new(instance.Name, []))
+            : ToolResult.FailureWithDetails("launch_failed", context.LaunchState.Launch.Summary());
     }
 }
 
@@ -201,7 +201,7 @@ public sealed class ReadLaunchDiagnosticsTool(AgentLaunchTracker tracker, AgentL
             if (!linked.Matches(instance, prefs))
                 throw new ToolException("linked_instance_only");
         }
-        context.Launch = launch;
+        context.LaunchState.Launch = launch;
         return ToolResult.Success(launch.Summary(includeEvidence: true));
     }
 }

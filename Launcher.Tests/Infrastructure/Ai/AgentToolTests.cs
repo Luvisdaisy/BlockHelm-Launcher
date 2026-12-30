@@ -156,9 +156,9 @@ public sealed partial class AgentToolTests : TestTempDirectory
         Assert.Empty(Approvals);
         Assert.Contains("\"gameVersions\":[\"1.21.8\"]", Results.Last(t => t.Name == "get_mod_versions").Result);
         var restored = new AgentToolContext();
-        restored.Discovery.Restore(saved);
-        Assert.Equal("a", Assert.Single(restored.Discovery.Candidates()).VersionId);
-        Assert.Null(restored.Approved);
+        restored.Build.Discovery.Restore(saved);
+        Assert.Equal("a", Assert.Single(restored.Build.Discovery.Candidates()).VersionId);
+        Assert.Null(restored.Build.Approved);
         Assert.Null(restored.Instances);
         var draft = Results.Last().Preview?.Plan;
         var start = Results.Count();
@@ -806,10 +806,12 @@ public sealed partial class AgentToolTests : TestTempDirectory
         ]);
         using var client = new OpenAiStreamingClient(http, new DpapiChatConfigurationStore(Paths, NullLogger<DpapiChatConfigurationStore>.Instance),
             NullLogger<OpenAiStreamingClient>.Instance);
-        var loop = new AgentLoop(client, History, registry, audit ?? new JsonlAgentAuditLogger(Paths, "test"),
-            NullLogger<AgentLoop>.Instance, new RepairCoordinator(new(instances, settings, host), launches,
-                host, new RepairBoundary(), new Launcher.App.ViewModels.Ai.RepairReportFormatter(),
-                NullLogger<RepairCoordinator>.Instance));
+        var repairs = new RepairCoordinator(new(instances, settings, host), launches,
+            host, new RepairBoundary(), new Launcher.App.ViewModels.Ai.RepairReportFormatter(),
+            NullLogger<RepairCoordinator>.Instance);
+        var executor = new AgentToolExecutor(registry, audit ?? new JsonlAgentAuditLogger(Paths, "test"),
+            NullLogger<AgentToolExecutor>.Instance, repairs);
+        var loop = new AgentLoop(client, History, registry, executor, NullLogger<AgentLoop>.Instance, repairs);
         using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         host.Launched = onLaunch is null ? null : () => onLaunch(cancel);
         var session = history ?? ChatSession.Create();

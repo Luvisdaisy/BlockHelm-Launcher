@@ -103,7 +103,7 @@ public sealed class RepairCoordinator(AgentLaunchScope scope, AgentLaunchTracker
         if (forWrite)
         {
             var (_, _, account) = await scope.ResolveAsync(instance, ct);
-            var cycle = context.Cycle!;
+            var cycle = context.RepairState.Cycle!;
             cycle.AccountId ??= account.Id;
             if (cycle.AccountId != account.Id)
                 throw new ToolException("account_changed");
@@ -114,7 +114,7 @@ public sealed class RepairCoordinator(AgentLaunchScope scope, AgentLaunchTracker
     internal async Task<ToolResult> VerifyAsync(AgentToolContext context, ToolExecution change, ToolResult applied,
         CancellationToken ct)
     {
-        var cycle = context.Cycle!;
+        var cycle = context.RepairState.Cycle!;
         var (instance, prefs) = await CheckAsync(context, true, ct);
         var (intent, settings, account) = await scope.ResolveAsync(instance, ct);
         if (!context.LinkedInstance!.Matches(intent.Instance, settings) || cycle.AccountId != account.Id)

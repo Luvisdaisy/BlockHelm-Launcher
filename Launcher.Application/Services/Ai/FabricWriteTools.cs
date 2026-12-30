@@ -21,7 +21,7 @@ public sealed class PrepareInstanceTool(InstancePlanService plans)
     public override Task<ToolResult> ExecuteAsync(JsonElement args, AgentToolContext context,
         IProgress<ToolProgress> progress, CancellationToken cancellationToken)
     {
-        var plan = context.Prepared!.Snapshot;
+        var plan = context.Build.Prepared!.Snapshot;
         return Task.FromResult(ToolResult.Success(new
         {
             plan.PlanId, plan.Hash, plan.TargetId, plan.InstanceName, plan.Scope,
@@ -47,8 +47,8 @@ public sealed class CreateInstanceTool(IGameInstanceService instances, ISettings
         IProgress<ToolProgress> progress, CancellationToken cancellationToken)
     {
         var prefs = await settings.LoadAsync(cancellationToken);
-        var build = context.RequireGrant(prefs);
-        if (context.Created is not null)
+        var build = context.Build.RequireGrant(prefs);
+        if (context.Build.Created is not null)
             throw new ToolException("instance_already_created");
         var preview = build.Snapshot;
         var target = Target(context);
@@ -61,9 +61,9 @@ public sealed class CreateInstanceTool(IGameInstanceService instances, ISettings
             expectedMinecraftDirectory: root);
 
         // Only the instance returned by this call can be rolled back. Never resolve a deletion by model-provided name.
-        context.Created = instance;
-        context.InspectPartialEffect = () => Task.FromResult(new ToolEffect(instance.Name, []));
-        context.Rollback = async () =>
+        context.Build.Created = instance;
+        context.Build.InspectPartialEffect = () => Task.FromResult(new ToolEffect(instance.Name, []));
+        context.Build.Rollback = async () =>
         {
             await EnsureCurrentAsync(instances, settings, instance, CancellationToken.None);
             return await instances.DeleteInstanceAsync(instance, CancellationToken.None);
@@ -72,14 +72,14 @@ public sealed class CreateInstanceTool(IGameInstanceService instances, ISettings
             instance.Loader != preview.LoaderKind || instance.LoaderVersion != preview.LoaderVersion)
             throw new ToolException("instance_changed");
         var initial = await mods.GetModsAsync(instance, cancellationToken);
-        context.ExpectedFiles.UnionWith(initial.Where(m => m.IsEnabled).Select(m => m.FileName));
-        if (target.Api is not null && context.ExpectedFiles.Count == 0)
+        context.Build.ExpectedFiles.UnionWith(initial.Where(m => m.IsEnabled).Select(m => m.FileName));
+        if (target.Api is not null && context.Build.ExpectedFiles.Count == 0)
             throw new ToolException("fabric_api_missing");
 
         return ToolResult.Success(new
         {
             created = instance.Name, preview.PlanId, preview.Hash, target = target.Details,
-            files = context.ExpectedFiles, pending = context.RemainingVersionIds
+            files = context.Build.ExpectedFiles, pending = context.Build.RemainingVersionIds
         }, new(instance.Name, initial.Select(m => target.Api is null
             ? m.FileName : $"{m.FileName} {target.Api.VersionNumber}").ToArray()));
     }
@@ -95,17 +95,17 @@ public sealed class InstallModTool(IGameInstanceService instances, ISettingsServ
     {
         var name = Field(args, "instanceName");
         var versionId = Field(args, "versionId");
-        var choice = context.ApprovedMod(name, versionId);
+        var choice = context.Build.ApprovedMod(name, versionId);
         return new(name, Mod: choice.Project.Title, Version: choice.Version.VersionNumber,
-            Size: choice.Version.ExpectedFileSize, Plan: context.Approved!.Snapshot);
+            Size: choice.Version.ExpectedFileSize, Plan: context.Build.Approved!.Snapshot);
     }
 
     public override async Task<ToolResult> ExecuteAsync(JsonElement args, AgentToolContext context,
         IProgress<ToolProgress> progress, CancellationToken cancellationToken)
     {
         var preview = Preview(args, context);
-        var instance = context.Created!;
-        var build = context.RequireGrant(await settings.LoadAsync(cancellationToken));
+        var instance = context.Build.Created!;
+        var build = context.Build.RequireGrant(await settings.LoadAsync(cancellationToken));
         var version = build.Choices[Field(args, "versionId")].Version;
         await EnsureCurrentAsync(instances, settings, instance, cancellationToken);
         var before = await mods.GetModsAsync(instance, cancellationToken);
@@ -115,7 +115,7 @@ public sealed class InstallModTool(IGameInstanceService instances, ISettingsServ
                 ? $"{preview.Mod} {preview.Version}" : $"{m.Name} {m.Version} ({m.FileName})").ToArray());
 
         // A dependency can succeed before the requested mod fails. Observe the actual delta before rollback.
-        context.InspectPartialEffect = async () =>
+        context.Build.InspectPartialEffect = async () =>
         {
             await EnsureCurrentAsync(instances, settings, instance, CancellationToken.None);
             var current = await mods.GetModsAsync(instance, CancellationToken.None);
@@ -133,7 +133,7 @@ public sealed class InstallModTool(IGameInstanceService instances, ISettingsServ
             var project = dependency.Project;
             var selected = target.IsFabricApi(project)
                 ? target.Api?.VersionId ?? throw new ToolException("fabric_api_disabled")
-                : context.Plan.Values.FirstOrDefault(c => c.Project.ProjectId == project.ProjectId)?.Version.VersionId;
+                : context.Build.Plan.Values.FirstOrDefault(c => c.Project.ProjectId == project.ProjectId)?.Version.VersionId;
             if (selected is null)
                 return true;
             if (!string.IsNullOrEmpty(dependency.VersionId) && dependency.VersionId != selected)
@@ -164,14 +164,14 @@ public sealed class InstallModTool(IGameInstanceService instances, ISettingsServ
         // A transitive dependency may have introduced another API file behind the planner.
         if (target.LoaderKind == LoaderKind.Fabric && added.Any(m => m.ModId == "fabric-api"))
             throw new ToolException(target.Api is null ? "fabric_api_disabled" : "fabric_api_version_conflict");
-        context.ExpectedFiles.UnionWith(added.Select(m => m.FileName));
-        context.Installed.Add(version.VersionId);
+        context.Build.ExpectedFiles.UnionWith(added.Select(m => m.FileName));
+        context.Build.Installed.Add(version.VersionId);
         var automatic = added.Where(m => !m.FileName.Equals(version.FileName, StringComparison.OrdinalIgnoreCase))
             .Select(m => new { m.Name, m.Version, m.FileName }).ToArray();
         return ToolResult.Success(new
         {
             instance = instance.Name, installed = preview.Mod, version.VersionNumber, version.FileName,
-            alreadyPresent = existing, dependencies = automatic, pending = context.RemainingVersionIds
+            alreadyPresent = existing, dependencies = automatic, pending = context.Build.RemainingVersionIds
         }, Effect(added));
     }
 }
