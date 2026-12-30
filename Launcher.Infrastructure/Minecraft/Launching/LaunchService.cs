@@ -232,6 +232,23 @@ public sealed partial class LaunchService : ILaunchService
         var resolvedSettings = await launchSettingsResolver
             .ResolveAsync(instance, settings, cancellationToken)
             .ConfigureAwait(false);
+        if (options?.ApprovedExtras is { } extras)
+        {
+            resolvedSettings = resolvedSettings with
+            {
+                PreLaunchCommand = extras.HasFlag(LaunchExtras.PreLaunchCommand) ? resolvedSettings.PreLaunchCommand : "",
+                PostExitCommand = extras.HasFlag(LaunchExtras.PostExitCommand) ? resolvedSettings.PostExitCommand : "",
+                AutoRepairMissingFiles = resolvedSettings.AutoRepairMissingFiles && extras.HasFlag(LaunchExtras.AutoRepair)
+            };
+        }
+        if (options?.RepairVerification == true)
+        {
+            resolvedSettings = resolvedSettings with
+            {
+                PreLaunchCommand = "", PostExitCommand = "", AutoRepairMissingFiles = false,
+                GameArguments = "", JvmArguments = "", AutoJoinServerAddress = ""
+            };
+        }
         var versionName = resolvedSettings.VersionName;
         var memoryMb = resolvedSettings.MemoryMb;
         System.Diagnostics.Process? process = null;

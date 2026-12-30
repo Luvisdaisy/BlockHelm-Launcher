@@ -464,6 +464,8 @@
         <GradientStop Offset="1.0000" Color="{StaticResource Color.SecondaryMenu.Shadow.Transparent}" />
     </RadialGradientBrush>
     <Color x:Key="Color.Accent.Primary">#2196F3</Color>
+    <SolidColorBrush x:Key="Brush.Ai.Analyze" Color="#6842C2" />
+    <SolidColorBrush x:Key="Brush.Ai.AnalyzeText" Color="#FFFFFF" />
 </ResourceDictionary>
 
 

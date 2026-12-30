@@ -9,6 +9,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Launcher.App.Resources;
 using Launcher.App.Services;
+using Launcher.Application.Services;
 using Launcher.Application.Services.Ai;
 using Launcher.Domain.Models.Ai;
 using Microsoft.Extensions.Logging;
@@ -22,8 +23,12 @@ public sealed partial class AiChatViewModel(
     IUiDispatcher dispatcher,
     IClipboardService clipboard,
     IFloatingMessageService notifications,
-    ILogger<AiChatViewModel> logger) : ObservableObject
+    ILogger<AiChatViewModel> logger,
+    IGameInstanceService? instanceService = null,
+    ISettingsService? settingsService = null) : ObservableObject
 {
+    private readonly IGameInstanceService? linkedInstanceService = instanceService;
+    private readonly ISettingsService? linkedSettingsService = settingsService;
     private ChatSession session = ChatSession.Create();
     private ChatTurnViewModel? activeTurn;
     private bool initialized;
@@ -128,6 +133,8 @@ public sealed partial class AiChatViewModel(
 
     private void Select(ChatSession selected)
     {
+        if (session.Id != selected.Id)
+            LinkedInstance = null;
         session = selected;
         Configuration.ResetSelection();
         Messages = new(Arrange(selected.Messages));
@@ -177,8 +184,15 @@ public sealed partial class AiChatViewModel(
         var question = Prompt.Trim();
         var previousCount = session.Messages.Count;
         Prompt = string.Empty;
+        if (pendingAnalysis is not null && ReferenceEquals(pendingAnalysis, LinkedInstance))
+        {
+            settings = settings with { AnalyzeFailure = true };
+            pendingAnalysis = null;
+        }
         await loop.RunAsync(session, settings, question,
-            update => dispatcher.Invoke(() => Project(update)), cancellationToken);
+            update => dispatcher.Invoke(() => Project(update)), cancellationToken, LinkedInstance);
+        if (instanceChanged && LinkedInstance is { } linked && IsIdle)
+            await LoadLinkAsync(null, null, linked);
         if (session.Messages.Count == previousCount && Prompt.Length == 0)
             Prompt = question;
     }
@@ -214,6 +228,7 @@ public sealed partial class AiChatViewModel(
                         Messages.Add(turn);
                 }
                 if (update.Kind == AgentEventKind.ToolExecutionEnd && update.Tool?.RequiresApproval == true
+                    && update.Tool.Name != "authorize_launch_option"
                     && (update.Tool.Stage == ToolStage.Completed || update.Message!.Parts.Any(p => p.Kind == ChatPartKind.Rollback)))
                     instanceChanged = true;
                 if (update.Session is { } started)

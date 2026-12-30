@@ -146,6 +146,7 @@ private static LaunchFailureAnalysis? AnalyzeJavaVersionMismatch(
                 kind,
                 ModName: match.Groups["mod"].Value,
                 ModVersion: CleanOptionalValue(match.Groups["modVersion"].Value),
+                DependencyId: FirstNonEmpty(match.Groups["dependencyId"].Value, match.Groups["dependencyBare"].Value),
                 DependencyName: dependency,
                 RequiredVersion: NormalizeRequirement(match.Groups["required"].Value),
                 CurrentVersion: missing ? null : current,

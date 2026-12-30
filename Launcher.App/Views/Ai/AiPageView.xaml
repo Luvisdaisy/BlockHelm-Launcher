@@ -60,9 +60,9 @@
                 </DockPanel>
                 <StackPanel Margin="0,4,0,6"
                             Visibility="{Binding NeedsApproval, Converter={StaticResource VisibleWhenTrue}}">
-                    <TextBlock Style="{StaticResource Hint}" Text="{x:Static res:Strings.Ai_ApprovalHint}" />
+                    <TextBlock Style="{StaticResource Hint}" Text="{Binding ApprovalHint}" />
                     <WrapPanel>
-                        <Button Command="{Binding AllowOnceCommand}" Content="{x:Static res:Strings.Ai_AllowBuild}"
+                        <Button Command="{Binding AllowOnceCommand}" Content="{Binding AllowLabel}"
                                 Margin="0,6,8,0" Padding="12,0" Style="{StaticResource LauncherPrimaryDialogButtonStyle}" />
                         <Button Command="{Binding RejectCommand}" Content="{x:Static res:Strings.Ai_Deny}"
                                 Margin="0,6,0,0" Padding="12,0" Style="{StaticResource LauncherDialogButtonStyle}" />
@@ -301,6 +301,24 @@
                     <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                                FontWeight="SemiBold" FontSize="19" Foreground="{DynamicResource Brush.Text.Primary}" />
                 </DockPanel>
+                <StackPanel Margin="0,8,0,0" Visibility="{Binding HasLinkChoices, Converter={StaticResource VisibleWhenTrue}}">
+                    <DockPanel IsEnabled="{Binding IsIdle}">
+                        <TextBlock Text="{x:Static res:Strings.Ai_LinkLabel}" Style="{StaticResource Hint}"
+                                   Margin="0,0,8,0" VerticalAlignment="Center" />
+                        <Button DockPanel.Dock="Right" Margin="8,0,0,0" Content="{x:Static res:Strings.Ai_Unlink}"
+                                Style="{StaticResource LauncherDialogButtonStyle}" Command="{Binding ClearLinkedInstanceCommand}"
+                                IsEnabled="{Binding HasLinkedInstance}" />
+                        <controls:AnimatedComboBox ItemsSource="{Binding LinkChoices}" DisplayMemberPath="InstanceName"
+                            SelectedItem="{Binding LinkedInstance, Mode=TwoWay}" Style="{StaticResource LauncherComboBoxStyle}"
+                            VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                            ScrollViewer.CanContentScroll="True">
+                            <controls:AnimatedComboBox.ItemsPanel>
+                                <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
+                            </controls:AnimatedComboBox.ItemsPanel>
+                        </controls:AnimatedComboBox>
+                    </DockPanel>
+                    <TextBlock Text="{Binding LinkedSummary}" Margin="0,4,0,0" Style="{StaticResource Hint}" />
+                </StackPanel>
                 <TextBlock Text="{Binding Configuration.Error}" Style="{StaticResource Hint}" />
                 <WrapPanel Margin="0,6,0,0" IsEnabled="{Binding IsIdle}"
                            Visibility="{Binding HasSession, Converter={StaticResource VisibleWhenTrue}}">

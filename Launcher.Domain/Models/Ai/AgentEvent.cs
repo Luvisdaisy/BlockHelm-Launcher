@@ -29,11 +29,13 @@ public sealed record InstancePlan(Guid PlanId, string Hash, string TargetId, str
 
 public sealed record ToolPreview(string InstanceName, string? Minecraft = null, string? Loader = null,
     string? FabricApi = null, string? Mod = null, string? Version = null, long? Size = null,
-    string[]? PlannedMods = null, LoaderKind? LoaderKind = null, InstancePlan? Plan = null);
+    string[]? PlannedMods = null, LoaderKind? LoaderKind = null, InstancePlan? Plan = null,
+    LaunchExtras? LaunchOptions = null, string? PreviousValue = null, bool SwitchesLaunchMode = false);
 
 public sealed record ToolExecution(string CallId, string Name, bool RequiresApproval,
     string Arguments = "{}", string? Result = null, ToolStage Stage = ToolStage.Preparing,
-    string? ErrorCode = null, ToolPreview? Preview = null, double? Percent = null);
+    string? ErrorCode = null, ToolPreview? Preview = null, double? Percent = null,
+    int? RepairRound = null, int? RepairLimit = null);
 
 // Updates carry only the new text. MessageEnd is the authoritative snapshot,
 // AgentSettled includes the durable session after finalization.

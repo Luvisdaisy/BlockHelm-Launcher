@@ -17,9 +17,16 @@
  * SPDX-License-Identifier: GPL-3.0-only
  */
 
+using Launcher.Domain.Models;
+
 namespace Launcher.Application.Services;
 
 public sealed record LaunchRequestOptions(bool IgnoreJavaVersionRequirement = false)
 {
+    // Interactive launches retain launcher preferences. AI launches always pass an
+    // explicit subset and never implicitly provision a missing Java runtime.
+    public bool RepairVerification { get; init; }
+    public LaunchExtras? ApprovedExtras { get; init; }
+
     public static LaunchRequestOptions Default { get; } = new();
 }

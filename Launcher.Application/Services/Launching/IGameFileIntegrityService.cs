@@ -62,7 +62,10 @@ public sealed record GameFileLoaderIdentity(
     string MinecraftVersion,
     string? LoaderVersion);
 
-public sealed record GameFileRepairOptions(bool AllowRepair);
+public sealed record GameFileRepairOptions(bool AllowRepair)
+{
+    public IReadOnlyList<GameFileRepairFailure>? ExpectedFailures { get; init; }
+}
 
 public enum GameFileRepairFailureReason
 {

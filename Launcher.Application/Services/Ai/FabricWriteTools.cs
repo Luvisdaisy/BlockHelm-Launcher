@@ -12,7 +12,7 @@ namespace Launcher.Application.Services.Ai;
 
 public sealed class PrepareInstanceTool(InstancePlanService plans)
     : AgentTool("prepare_instance",
-        "Save a read-only draft for later approval. Pass active targetId, instanceName and selected mod versionIds.",
+        "For advice only, save a read-only draft for later approval. Do not request approval. Pass active targetId, instanceName and selected mod versionIds.",
         false, Text("targetId"), Text("instanceName"), VersionIds())
 {
     public override Task<ToolPreview?> PrepareAsync(JsonElement args, AgentToolContext context, CancellationToken ct) =>
@@ -34,7 +34,9 @@ public sealed class CreateInstanceTool(IGameInstanceService instances, ISettings
     InstancePlanService plans)
     : AgentTool("create_instance",
         "After list_instances, request approval for a NEW instance. Pass planId alone to resume a draft, or " +
-        "targetId + instanceName + versionIds from get_mod_versions. Exclude Minecraft, loader and bundled API.",
+        "targetId + instanceName + versionIds from get_mod_versions. Exclude Minecraft, loader and bundled API. " +
+        "Show the name, planLine, mods, versions and omissions with this call. One approval covers only this build. " +
+        "Preflight failures are not rejection. Follow details.recovery. Never change pins to bypass conflicts.",
         true, Text("planId", optional: true), Text("targetId", optional: true),
         Text("instanceName", optional: true), VersionIds(optional: true))
 {

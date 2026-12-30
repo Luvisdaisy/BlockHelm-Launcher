@@ -281,7 +281,7 @@
   <data name="Ai_SuggestMods" xml:space="preserve"><value>创建一个包含性能优化和便利模组的实例</value></data>
   <data name="Ai_SuggestMemory" xml:space="preserve"><value>玩整合包时，怎么分配内存？</value></data>
   <data name="Ai_SuggestWorld" xml:space="preserve"><value>升级游戏前，如何备份存档？</value></data>
-  <data name="Ai_Scope" xml:space="preserve"><value>会先展示方案，再申请创建和安装权限。取消或失败时会尝试回滚本次新建的实例。</value></data>
+  <data name="Ai_Scope" xml:space="preserve"><value>创建、启动和修复都需要授权。命令及自动修复默认跳过。仅新建实例在核验前失败或取消时会尝试回滚。</value></data>
   <data name="Ai_ProcessingSeconds" xml:space="preserve"><value>已处理 {0}s</value></data>
   <data name="Ai_CompletedSeconds" xml:space="preserve"><value>已完成 {0}s</value></data>
   <data name="Ai_ExpandProcess" xml:space="preserve"><value>展开过程</value></data>
@@ -330,6 +330,60 @@
   <data name="Ai_ModPreview" xml:space="preserve"><value>{0} · {1} {2} · {3}</value></data>
   <data name="Ai_ByteSize" xml:space="preserve"><value>{0:N0} 字节</value></data>
   <data name="Ai_UnknownSize" xml:space="preserve"><value>大小未知</value></data>
+  <data name="Ai_AllowOnce" xml:space="preserve"><value>仅允许这一次</value></data>
+  <data name="Ai_RecommendMods" xml:space="preserve"><value>查询推荐模组</value></data>
+  <data name="Ai_InspectLaunch" xml:space="preserve"><value>检查启动设置</value></data>
+  <data name="Ai_AuthorizeOption" xml:space="preserve"><value>授权下次启动的操作</value></data>
+  <data name="Ai_LaunchInstance" xml:space="preserve"><value>使用当前账户启动</value></data>
+  <data name="Ai_Diagnostics" xml:space="preserve"><value>查看启动状态及脱敏诊断</value></data>
+  <data name="Ai_PreCommand" xml:space="preserve"><value>运行启动前命令</value></data>
+  <data name="Ai_PostCommand" xml:space="preserve"><value>游戏退出时运行命令</value></data>
+  <data name="Ai_AutoRepair" xml:space="preserve"><value>启动前自动修复游戏文件</value></data>
+  <data name="Ai_CommandWarning" xml:space="preserve"><value>请先在全局或实例启动设置中核对命令。命令将以你的系统权限运行，仅在确认安全后授权。</value></data>
+  <data name="Ai_LaunchHint" xml:space="preserve"><value>仅启动一次。未列出的命令和自动修复将跳过，不自动安装 Java。</value></data>
+  <data name="Ai_FileRepair" xml:space="preserve"><value>修复游戏文件</value></data>
+  <data name="Ai_FileCount" xml:space="preserve"><value>发现 {0} 个可修复文件</value></data>
+  <data name="Ai_JavaInstall" xml:space="preserve"><value>安装官方 Java 运行时</value></data>
+  <data name="Ai_MissingMod" xml:space="preserve"><value>安装缺失的前置模组</value></data>
+  <data name="Ai_RepairHint" xml:space="preserve"><value>仅执行所列修复。可能下载文件或更新共享运行库。不会自动重启游戏，已写入的文件可能保留。</value></data>
+  <data name="Ai_AnalyzePrompt" xml:space="preserve"><value>请分析这次游戏报错，说明改动和影响，申请审批后自动修复并启动验证。</value></data>
+  <data name="Ai_ReadOnlyFailure" xml:space="preserve"><value>已关联本次故障，首次修复前需审批。</value></data>
+  <data name="Ai_AnalysisPrivacy" xml:space="preserve"><value>将实例信息、脱敏诊断和日志片段发送给当前 AI 服务。</value></data>
+  <data name="Ai_RepairRounds" xml:space="preserve"><value>自动修复最大轮次</value></data>
+  <data name="Ai_RepairWait" xml:space="preserve"><value>启动后等待时间（秒）</value></data>
+  <data name="Ai_RepairTimeout" xml:space="preserve"><value>启动观察超时（秒）</value></data>
+  <data name="Ai_RepairRange" xml:space="preserve"><value>轮次应为 1–20，超时为 1–1800 秒，等待时间须为非负整数且小于超时。</value></data>
+  <data name="Ai_DisableMod" xml:space="preserve"><value>禁用模组</value></data>
+  <data name="Ai_RemoveMod" xml:space="preserve"><value>移除模组并保留备份</value></data>
+  <data name="Ai_AllowRepair" xml:space="preserve"><value>允许本次自动修复</value></data>
+  <data name="Ai_CycleHint" xml:space="preserve"><value>同意后将执行以上改动并启动游戏验证。本次最多 {0} 轮，后续可自动增删、禁用或更新该实例的模组、下载依赖及调整内存和 Java 设置。可随时停止，已完成的改动会保留。</value></data>
+  <data name="Ai_RepairVerifying" xml:space="preserve"><value>正在启动验证（{0}/{1}）</value></data>
+  <data name="Ai_RepairRejected" xml:space="preserve"><value>已拒绝修复，未更改实例或启动游戏。</value></data>
+  <data name="Ai_RepairReady" xml:space="preserve"><value>游戏已正常启动，验证通过。</value></data>
+  <data name="Ai_RepairLimit" xml:space="preserve"><value>已达到 {0} 轮修复上限，仍未通过启动验证。请转人工处理。</value></data>
+  <data name="Ai_RepairStopped" xml:space="preserve"><value>自动修复已停止，尚未确认问题解决。</value></data>
+  <data name="Ai_RepairLine" xml:space="preserve"><value>第 {0} 轮 · 报错：{1}。修复操作：{2}。结果：{3}</value></data>
+  <data name="Ai_RepairAdvice" xml:space="preserve"><value>请核对最后一次报错涉及的模组、依赖版本和 Java 要求，必要时恢复原设置或将 mods 目录中的 .removed 备份改回原文件名。导出诊断报告交给维护者前，请检查隐私信息。</value></data>
+  <data name="Ai_RepairTimedOut" xml:space="preserve"><value>启动超时，未确认进入游戏</value></data>
+  <data name="Ai_RepairExited" xml:space="preserve"><value>验证结束前进程已退出</value></data>
+  <data name="Ai_RepairFailed" xml:space="preserve"><value>改动已执行，启动失败</value></data>
+  <data name="Ai_ChangeFailed" xml:space="preserve"><value>改动未完成，请核对实例状态</value></data>
+  <data name="Ai_VerificationStopped" xml:space="preserve"><value>改动已执行，验证中断</value></data>
+  <data name="Ai_AnalyzeFailureButton" xml:space="preserve"><value>让 AI 分析</value></data>
+  <data name="Ai_LinkLabel" xml:space="preserve"><value>关联实例</value></data>
+  <data name="Ai_Unlink" xml:space="preserve"><value>取消关联</value></data>
+  <data name="Ai_LinkSummary" xml:space="preserve"><value>Minecraft {0} · {1} {2} · 内存 {3} · Java {4}</value></data>
+  <data name="Ai_LinkBusy" xml:space="preserve"><value>请先结束当前 AI 操作，再切换关联实例。</value></data>
+  <data name="Ai_LinkFailed" xml:space="preserve"><value>无法关联该实例，请刷新实例列表后重试。</value></data>
+  <data name="Ai_InspectInstance" xml:space="preserve"><value>检查实例配置与可用资源</value></data>
+  <data name="Ai_AnalyzeText" xml:space="preserve"><value>分析粘贴的错误信息</value></data>
+  <data name="Ai_SetMemory" xml:space="preserve"><value>设置实例内存</value></data>
+  <data name="Ai_SetJava" xml:space="preserve"><value>选择实例 Java</value></data>
+  <data name="Ai_CheckUpdates" xml:space="preserve"><value>检查模组更新</value></data>
+  <data name="Ai_UpdateMod" xml:space="preserve"><value>更新模组</value></data>
+  <data name="Ai_UpdateHint" xml:space="preserve"><value>只更新列出的模组，并备份原文件。其他已完成的更新将保留。</value></data>
+  <data name="Ai_SettingHint" xml:space="preserve"><value>仅更改当前实例的设置，不修改全局设置。</value></data>
+  <data name="Ai_SwitchLaunchMode" xml:space="preserve"><value>将切换到实例独立启动设置。其他启动参数保持当前值，以后不再跟随全局设置。</value></data>
   <data name="Ai_ApprovalHint" xml:space="preserve"><value>仅授权本次构建，包括清单中的模组和必需依赖。核验完成前停止或失败会回滚新实例。</value></data>
   <data name="Ai_NoPlannedMods" xml:space="preserve"><value>不额外安装模组</value></data>
   <data name="Ai_ApiDisabled" xml:space="preserve"><value>不安装</value></data>

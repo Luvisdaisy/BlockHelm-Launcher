@@ -39,6 +39,9 @@ public sealed partial class LaunchStatusDialogViewModel : ObservableObject
     private IReadOnlyList<string> exportSensitiveValues = [];
     private string instanceName = string.Empty;
     private string versionName = string.Empty;
+    private LaunchFailureReport? currentReport;
+
+    public event Func<LaunchFailureReport, Task>? AnalyzeRequested;
 
     [ObservableProperty]
     private bool isOpen;
@@ -99,6 +102,7 @@ public sealed partial class LaunchStatusDialogViewModel : ObservableObject
 
     public void Show(LaunchFailureReport report)
     {
+        currentReport = report;
         instanceName = string.IsNullOrWhiteSpace(report.InstanceName) ? report.VersionName : report.InstanceName;
         versionName = report.VersionName;
         diagnosticCandidates = report.DiagnosticCandidates.Count > 0
@@ -128,6 +132,10 @@ public sealed partial class LaunchStatusDialogViewModel : ObservableObject
         ViewReportCommand.NotifyCanExecuteChanged();
         ExportReportCommand.NotifyCanExecuteChanged();
     }
+
+    [RelayCommand]
+    private Task AnalyzeAsync() => currentReport is { } report && AnalyzeRequested is { } analyze
+        ? analyze(report) : Task.CompletedTask;
 
     [RelayCommand(CanExecute = nameof(CanViewReport))]
     private void ViewReport()
@@ -197,7 +205,10 @@ public sealed partial class LaunchStatusDialogViewModel : ObservableObject
     partial void OnIsOpenChanged(bool value)
     {
         if (!value)
+        {
             exportSensitiveValues = [];
+            currentReport = null;
+        }
         ViewReportCommand.NotifyCanExecuteChanged();
         ExportReportCommand.NotifyCanExecuteChanged();
     }

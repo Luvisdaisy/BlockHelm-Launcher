@@ -13,6 +13,9 @@ public interface IAgentLoop
 {
     Task RunAsync(ChatSession session, ChatConfiguration configuration, string prompt,
         Action<AgentEvent> publish, CancellationToken cancellationToken);
+    Task RunAsync(ChatSession session, ChatConfiguration configuration, string prompt,
+        Action<AgentEvent> publish, CancellationToken cancellationToken, AgentInstanceContext? linkedInstance) =>
+        RunAsync(session, configuration, prompt, publish, cancellationToken);
     bool Decide(Guid messageId, ApprovalDecision decision);
 }
 
@@ -49,8 +52,11 @@ public sealed class ChatException(ChatError error) : Exception(error.ToString())
 // Immutable request snapshot. A running turn keeps its endpoint and model across settings changes.
 public sealed record ChatConfiguration(string BaseUrl, string Model, bool HasApiKey,
     ChatProvider Provider = ChatProvider.OpenAiCompatible, double? Temperature = null, int? MaxTokens = null,
-    Guid ProviderId = default, bool Stream = true)
+    Guid ProviderId = default, bool Stream = true, RepairOptions? Repair = null)
 {
+    // Set by the crash dialog for one new turn only. Never stored in settings or history.
+    public bool AnalyzeFailure { get; init; }
+
     public static ChatConfiguration? Resolve(ChatSettings settings, string? selectedModel = null)
     {
         if (settings.DefaultProvider is not { Enabled: true } provider)
@@ -60,7 +66,7 @@ public sealed record ChatConfiguration(string BaseUrl, string Model, bool HasApi
             return null;
         var generation = settings.CurrentGeneration;
         return new(provider.BaseUrl, model, provider.HasApiKey, provider.Protocol, generation.Temperature,
-            generation.MaxTokens, provider.Id, settings.Stream);
+            generation.MaxTokens, provider.Id, settings.Stream, settings.Repair);
     }
 }
 

@@ -30,9 +30,17 @@ public sealed record ChatGeneration(double? Temperature = null, int? MaxTokens =
     public bool IsValid() => (Temperature is null or >= 0 and <= 2) && MaxTokens is null or > 0;
 }
 
+public sealed record RepairOptions(int MaxRounds = 5, int WaitSeconds = 60, int TimeoutSeconds = 180)
+{
+    public bool IsValid => MaxRounds is >= 1 and <= 20 && WaitSeconds >= 0 &&
+        TimeoutSeconds is >= 1 and <= 1800 && WaitSeconds < TimeoutSeconds;
+}
+
 public sealed record ChatSettings(IReadOnlyList<ChatProviderEntry> Providers, Guid? DefaultProviderId,
     ChatGeneration Generation, bool Stream = true, IReadOnlyDictionary<Guid, ChatGeneration>? LegacyOverrides = null)
 {
+    public RepairOptions Repair { get; init; } = new();
+
     public static ChatSettings Empty { get; } = new([], null, new());
 
     public ChatProviderEntry? DefaultProvider => Providers.FirstOrDefault(p => p.Id == DefaultProviderId);

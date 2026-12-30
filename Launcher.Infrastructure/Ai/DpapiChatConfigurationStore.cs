@@ -32,7 +32,8 @@ public sealed class DpapiChatConfigurationStore(LauncherPathProvider paths,
         ChatModel[] Models, string? DefaultModel, bool Enabled, byte[]? ProtectedKey);
 
     private sealed record SavedSettings(int Version, SavedProvider[] Providers, Guid? DefaultProviderId,
-        ChatGeneration Generation, bool Stream, IReadOnlyDictionary<Guid, ChatGeneration>? LegacyOverrides);
+        ChatGeneration Generation, bool Stream, IReadOnlyDictionary<Guid, ChatGeneration>? LegacyOverrides,
+        RepairOptions? Repair = null);
 
     private ChatSettings Describe(SavedSettings saved)
     {
@@ -72,7 +73,10 @@ public sealed class DpapiChatConfigurationStore(LauncherPathProvider paths,
             return new ChatProviderEntry(provider.Id, provider.Name, url, provider.Protocol, provider.Models,
                 provider.DefaultModel, provider.Enabled, provider.ProtectedKey is not null, suffix);
         }).ToArray();
-        return new(entries, saved.DefaultProviderId, saved.Generation, saved.Stream, saved.LegacyOverrides);
+        return new(entries, saved.DefaultProviderId, saved.Generation, saved.Stream, saved.LegacyOverrides)
+        {
+            Repair = saved.Repair is { IsValid: true } options ? options : new()
+        };
     }
 
     public async Task<ChatSettings> LoadSettingsAsync(CancellationToken cancellationToken = default)
@@ -122,7 +126,7 @@ public sealed class DpapiChatConfigurationStore(LauncherPathProvider paths,
                     p.DefaultModel, p.Enabled, encrypted);
             }).ToArray();
             var updated = new SavedSettings(3, providers, settings.DefaultProviderId, settings.Generation,
-                settings.Stream, settings.LegacyOverrides);
+                settings.Stream, settings.LegacyOverrides, settings.Repair);
             var result = Describe(updated);
             await AtomicJsonFileWriter.WriteAsync(path, updated, Options, cancellationToken).ConfigureAwait(false);
             logger.LogInformation("AI settings saved. Count={Count} Removed={Removed} Default={DefaultProviderId}",

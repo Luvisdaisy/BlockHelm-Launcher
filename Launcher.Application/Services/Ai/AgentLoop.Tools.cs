@@ -14,10 +14,16 @@ namespace Launcher.Application.Services.Ai;
 public sealed partial class AgentLoop
 {
     private async Task<ChatMessage> ExecuteAsync(ChatSession session, ToolExecution request,
-        AgentToolContext context, Action<AgentEvent> publish, CancellationToken ct)
+        AgentToolContext context, IReadOnlyList<AgentToolDefinition> offered,
+        Action<AgentEvent> publish, CancellationToken ct)
     {
         var message = Next(session, ChatRole.Tool, []);
-        var execution = request;
+        var cycle = context.Cycle;
+        var repairWrite = cycle is not null && request.RequiresApproval;
+        var execution = repairWrite ? request with { RepairRound = cycle!.Round, RepairLimit = cycle.Options.MaxRounds } : request;
+        var dispatched = false;
+        var applied = false;
+        ToolEffect? appliedEffect = null;
         var decision = ApprovalDecision.Blocked;
         var summary = "{}";
         var started = DateTimeOffset.UtcNow;
@@ -31,7 +37,8 @@ public sealed partial class AgentLoop
         ChatMessage Snapshot(ChatPartState state, ChatError error = ChatError.None)
         {
             var parts = new List<ChatPart> { new(ChatPartKind.ToolExecution, state, "", error, execution) };
-            if (request.RequiresApproval && decision is ApprovalDecision.Once or ApprovalDecision.Rejected or ApprovalDecision.Cancelled)
+            if (request.RequiresApproval && (decision is ApprovalDecision.Once or ApprovalDecision.Rejected or ApprovalDecision.Cancelled
+                || repairWrite && decision == ApprovalDecision.ApprovedPlan))
                 parts.Add(new(ChatPartKind.Approval, ChatPartState.Done, "", Approval: decision));
             if (rollback is not null)
                 parts.Add(rollback);
@@ -67,21 +74,57 @@ public sealed partial class AgentLoop
             if (!registry.Tools.TryGetValue(request.Name, out var tool))
                 throw new ToolException("unknown_tool");
 
+            // Providers can emit unadvertised names, including additional calls in a batch.
+            // Re-evaluate the state after each result and before any tool preflight.
+            if (!offered.Any(t => t.Name == request.Name) ||
+                !context.Available(registry.Definitions).Any(t => t.Name == request.Name))
+                throw new ToolException(request.Name switch
+                {
+                    "install_mod" => "version_not_in_approved_plan",
+                    "create_instance" when context.Target is null || context.Discovery.ResolutionFailed =>
+                        "resolve_target_versions_first",
+                    "create_instance" when context.Instances is null => "list_instances_first",
+                    "get_instance_mods" when context.Created is not null => "verification_failed",
+                    _ => "tools_disabled"
+                });
+
             using var document = JsonDocument.Parse(request.Arguments);
             var args = document.RootElement;
             ValidateArguments(args, tool.Parameters);
+            if (context.LinkedInstance is { } linked && args.TryGetProperty("instanceName", out var name) &&
+                name.GetString() != linked.InstanceName)
+                throw new ToolException("linked_instance_only");
+            if (cycle is not null)
+                await repairs!.CheckAsync(context, repairWrite, ct).ConfigureAwait(false);
             summary = Summarize(args);
             execution = execution with { Preview = await tool.PrepareAsync(args, context, ct).ConfigureAwait(false) };
             if (execution.Preview?.Plan is { } snapshot)
                 summary = JsonSerializer.Serialize(new { snapshot.PlanId, snapshot.Hash, snapshot.Scope,
                     versionId = tool is InstallModTool ? args.GetProperty("versionId").GetString() : null }, AgentPrompt.Json);
+            if (execution.Preview is { } preview && (context.InLaunchFlow || context.Inspection is not null))
+                summary = SensitiveLogText.Redact(JsonSerializer.Serialize(new
+                {
+                    preview.InstanceName, options = preview.LaunchOptions?.ToString(),
+                    preview.Version, preview.PreviousValue, preview.SwitchesLaunchMode,
+                    context.Launch?.LaunchId, context.Repair?.VersionId,
+                    updateVersion = tool is UpdateModTool ? context.Updates[args.GetProperty("updateId").GetString()!].TargetVersion.VersionId : null,
+                    change = context.Inspection?.Fingerprint
+                }, AgentPrompt.Json));
+            if (repairWrite)
+                summary = SensitiveLogText.Redact(JsonSerializer.Serialize(new
+                {
+                    round = cycle!.Round, cycle.Options.MaxRounds, execution.Preview?.InstanceName,
+                    execution.Preview?.Mod, execution.Preview?.Version, execution.Preview?.PreviousValue
+                }, AgentPrompt.Json));
             if (tool.RequiresApproval && execution.Preview is null)
                 throw new ToolException("missing_preview");
 
             decision = ApprovalDecision.Automatic;
             if (tool.RequiresApproval)
             {
-                if (tool is InstallModTool)
+                if (repairWrite && cycle!.Approved)
+                    decision = ApprovalDecision.ApprovedPlan;
+                else if (tool is InstallModTool)
                 {
                     // Preview requires a live grant for this exact instance and version.
                     decision = ApprovalDecision.ApprovedPlan;
@@ -109,16 +152,35 @@ public sealed partial class AgentLoop
                 if (!await AuditAsync(Entry(ToolStage.Running)).ConfigureAwait(false))
                     throw new ChatException(ChatError.Audit);
                 ct.ThrowIfCancellationRequested();
+                if (repairWrite)
+                {
+                    await repairs!.CheckAsync(context, true, ct).ConfigureAwait(false);
+                    cycle!.Approve();
+                    dispatched = true;
+                }
                 if (tool is CreateInstanceTool)
                     context.ApproveBuild(execution.Preview!.Plan!);
                 else if (tool is InstallModTool)
                     context.Approved!.Validate(execution.Preview!.Plan!, context.Target);
+                else
+                    context.ApproveOnce(tool, execution.Preview!);
             }
 
             ct.ThrowIfCancellationRequested();
             Report(new(ToolStage.Running));
             result = await tool.ExecuteAsync(args, context, new InlineProgress<ToolProgress>(Report), ct)
                 .ConfigureAwait(false);
+            if (repairWrite && result.ErrorCode is null)
+            {
+                applied = true;
+                appliedEffect = result.Effect;
+                context.Closed = false;
+                context.Inspection = null;
+                context.Updates.Clear();
+                context.Repair = null;
+                Report(new(ToolStage.Verifying));
+                result = await repairs!.VerifyAsync(context, execution, result, ct).ConfigureAwait(false);
+            }
             if (result.ErrorCode is not null)
                 logger.LogWarning("AI tool failed. Message={MessageId} Tool={Tool} Code={Code}",
                     message.Id, tool.Name, result.ErrorCode);
@@ -135,6 +197,8 @@ public sealed partial class AgentLoop
                 JsonException => "invalid_arguments",
                 DuplicateGameInstanceNameException or InstanceInstallNameConflictException => "duplicate_instance",
                 GameInstanceMutationConflictException => "instance_changed",
+                InstanceBusyException or InstanceCleanupBusyException => "instance_busy",
+                ModUpdateConflictException => "mod_changed",
                 ResourceDependencyInstallException => "dependency_failed",
                 ChatException { Error: ChatError.Audit } => "audit_unavailable",
                 _ => "tool_failed"
@@ -152,6 +216,17 @@ public sealed partial class AgentLoop
             lock (progressLock)
                 finished = true;
         }
+
+        if (repairWrite && decision == ApprovalDecision.Rejected)
+            cycle!.Reject();
+        if (dispatched && result.ErrorCode is not null)
+        {
+            if (appliedEffect is not null)
+                result = result with { Effect = appliedEffect };
+            cycle!.Record(execution, applied ? "verification_interrupted" : "change_failed");
+        }
+        if (repairWrite && cycle!.Attempts.LastOrDefault() is { } attempt)
+            summary = JsonSerializer.Serialize(new { execution.RepairRound, attempt.Outcome, change = summary }, AgentPrompt.Json);
 
         if (request.Name == "resolve_target_versions" && result.ErrorCode is not null && context.Created is null)
             context.Discovery.ResolutionFailed = true;
@@ -186,7 +261,7 @@ public sealed partial class AgentLoop
                 pending = context.Closed || context.Verified ? [] : context.RemainingVersionIds
             }, AgentPrompt.Json) };
         if (auditFailed || stage is ToolStage.Rejected or ToolStage.Cancelled
-            || !blocked && result.ErrorCode is not (null or "tools_disabled") && (context.Rollback is not null ||
+            || !blocked && result.ErrorCode is not (null or "tools_disabled" or "launch_failed") && (context.Rollback is not null ||
                 request.RequiresApproval && decision is ApprovalDecision.Once or ApprovalDecision.ApprovedPlan))
         {
             context.Closed = true;

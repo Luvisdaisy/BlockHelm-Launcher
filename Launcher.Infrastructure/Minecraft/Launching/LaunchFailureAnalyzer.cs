@@ -18,7 +18,7 @@ internal static partial class LaunchFailureAnalyzer
     private static readonly TimeSpan RegexTimeout = TimeSpan.FromMilliseconds(250);
 
     private static readonly Regex FabricDependencyPattern = new(
-        @"Mod\s+'(?<mod>[^']+)'\s*(?:\([^)]+\))?\s*(?<modVersion>\S+)?\s+requires\s+(?<required>.+?)\s+of\s+(?:mod\s+)?(?:'(?<dependencyQuoted>[^']+)'(?:\s+\([^)]+\))?|(?<dependencyBare>[A-Za-z0-9_.-]+)),\s+(?:(?<missing>which\s+is\s+missing)|but\s+only\s+the\s+wrong\s+version\s+is\s+present:\s*(?<current>.+?))!?\s*$",
+        @"Mod\s+'(?<mod>[^']+)'\s*(?:\([^)]+\))?\s*(?<modVersion>\S+)?\s+requires\s+(?<required>.+?)\s+of\s+(?:mod\s+)?(?:'(?<dependencyQuoted>[^']+)'(?:\s+\((?<dependencyId>[^)]+)\))?|(?<dependencyBare>[A-Za-z0-9_.-]+)),\s+(?:(?<missing>which\s+is\s+missing)|but\s+only\s+the\s+wrong\s+version\s+is\s+present:\s*(?<current>.+?))!?\s*$",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled,
         RegexTimeout);
 

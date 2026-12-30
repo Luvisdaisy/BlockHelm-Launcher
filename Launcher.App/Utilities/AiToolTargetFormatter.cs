@@ -31,6 +31,34 @@ internal static class AiToolTargetFormatter
             return string.Join(Environment.NewLine, summary, selected,
                 string.Format(Strings.Ai_PlanReference, plan.PlanId.ToString("N")[..8], plan.Hash[..Math.Min(12, plan.Hash.Length)]));
         }
+        if (preview.PreviousValue is { } previous)
+        {
+            string Setting(string? value) => (execution.Name, value) switch
+            {
+                ("set_instance_memory", "Auto") => Strings.Settings_MemoryModeAuto,
+                ("set_instance_memory", _) => $"{value} MB",
+                ("set_instance_java", "Manual") => Strings.Settings_JavaSelectionManual,
+                ("set_instance_java", "Auto") => Strings.Settings_JavaSelectionAuto,
+                _ => value ?? ""
+            };
+            var title = preview.Mod is null ? preview.InstanceName : $"{preview.InstanceName} · {preview.Mod}";
+            return $"{title} · {Setting(previous)} → {Setting(preview.Version)}";
+        }
+        if (preview.LaunchOptions is not null || execution.Name is "repair_game_files" or "install_required_java")
+        {
+            var summary = WriteTarget(preview, false);
+            if (execution.Name == "repair_game_files")
+                return summary + Environment.NewLine + string.Format(Strings.Ai_FileCount, preview.Version);
+            if (execution.Name == "install_required_java")
+                return $"{summary} · Java {preview.Version}";
+            if (preview.LaunchOptions?.HasFlag(LaunchExtras.PreLaunchCommand) == true)
+                summary += Environment.NewLine + Strings.Ai_PreCommand;
+            if (preview.LaunchOptions?.HasFlag(LaunchExtras.PostExitCommand) == true)
+                summary += Environment.NewLine + Strings.Ai_PostCommand;
+            if (preview.LaunchOptions?.HasFlag(LaunchExtras.AutoRepair) == true)
+                summary += Environment.NewLine + Strings.Ai_AutoRepair;
+            return summary;
+        }
         var target = execution.RequiresApproval ? WriteTarget(preview, needsApproval) : preview.Mod ?? preview.InstanceName;
         if (needsApproval && preview.PlannedMods is { } mods)
             target += Environment.NewLine + (mods.Length == 0 ? Strings.Ai_NoPlannedMods : string.Join(Environment.NewLine, mods));

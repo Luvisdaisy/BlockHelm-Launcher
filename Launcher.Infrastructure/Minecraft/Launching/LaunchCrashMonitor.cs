@@ -125,7 +125,7 @@ internal sealed class LaunchCrashMonitor : ILaunchCrashMonitor
                 diagnostic.DiagnosticPath,
                 diagnostic.Analysis,
                 diagnostic.FailureSummary,
-                diagnostic.DiagnosticCandidates));
+                diagnostic.DiagnosticCandidates, capturedOutput));
         }
 
         public GameLaunchSession CreateGameLaunchSession(Process process, LaunchDiagnosticContext context)
@@ -182,7 +182,7 @@ internal sealed class LaunchCrashMonitor : ILaunchCrashMonitor
                 diagnostic.DiagnosticPath,
                 diagnostic.Analysis,
                 diagnostic.FailureSummary,
-                diagnostic.DiagnosticCandidates);
+                diagnostic.DiagnosticCandidates, capturedOutput);
             return new LaunchExitResult(report, process.ExitCode, runtime);
         }
 
@@ -215,8 +215,10 @@ internal sealed class LaunchCrashMonitor : ILaunchCrashMonitor
             string? diagnosticPath,
             LaunchFailureAnalysis? analysis,
             string? failureSummary,
-            IReadOnlyList<LaunchDiagnosticReference>? diagnosticCandidates)
+            IReadOnlyList<LaunchDiagnosticReference>? diagnosticCandidates, LaunchCapturedOutput output)
         {
+            // Bind evidence to this process, even if another launch overwrites latest.log.
+            static string Tail(string text) => text.Length <= 3000 ? text : text[^3000..];
             return new LaunchFailureReport(
                 kind,
                 context.InstanceName,
@@ -227,6 +229,8 @@ internal sealed class LaunchCrashMonitor : ILaunchCrashMonitor
                 analysis,
                 failureSummary)
             {
+                InstanceDirectory = context.InstanceDirectory,
+                OutputTail = (Tail(output.StdOut) + "\n" + Tail(output.StdErr)).Trim(),
                 DiagnosticCandidates = diagnosticCandidates ?? [],
                 ExportSensitiveValues = context.SensitiveValues.ToArray()
             };

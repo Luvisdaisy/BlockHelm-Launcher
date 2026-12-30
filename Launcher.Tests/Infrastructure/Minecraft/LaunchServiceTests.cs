@@ -66,6 +66,75 @@ public sealed class LaunchServiceTests : TestTempDirectory
         Assert.Equal("Forge Pack", launcher.Launcher.LastVersionName);
     }
 
+    [Theory]
+    [InlineData(LaunchExtras.None, false, false)]
+    [InlineData(LaunchExtras.AutoRepair, false, true)]
+    [InlineData(LaunchExtras.PreLaunchCommand, true, false)]
+    [InlineData(LaunchExtras.PostExitCommand, false, false)]
+    public async Task RestrictedLaunchOnlyRunsAuthorizedActionsAndNeverProvisionsJava(
+        LaunchExtras extras, bool runPreCommand, bool autoRepair)
+    {
+        var settings = CreateSettings();
+        settings.DefaultPreLaunchCommand = "configured";
+        var provision = new FakeJavaProvisioning();
+        var integrity = new RecordingIntegrityService();
+        var commands = new RecordingCommands();
+        var service = new LaunchService(new FakeAccountSession(), integrity, new FakeLauncherFactory(),
+            new NoOpCrashMonitor(), commands, new FakeJavaSelection(new JavaRuntimeSelectionException(
+                "missing", JavaRuntimeSelectionFailureReason.AutomaticRuntimeMissing, 21)), provision);
+
+        var failure = await Assert.ThrowsAsync<LaunchFailedException>(() => service.LaunchAsync(
+            CreateInstance(settings.MinecraftDirectory, "Pack"), CreateAccount(), settings, null,
+            new LaunchRequestOptions { ApprovedExtras = extras }));
+
+        Assert.IsType<JavaRuntimeSelectionException>(failure.InnerException);
+        Assert.Equal(runPreCommand, commands.WasRun);
+        Assert.Equal(autoRepair, integrity.LastOptions?.AllowRepair);
+        Assert.Equal(0, provision.CallCount);
+    }
+
+    [Fact]
+    public async Task RepairVerificationSkipsCommandsAutoRepairAndCustomArguments()
+    {
+        var settings = CreateSettings();
+        settings.DefaultPreLaunchCommand = "pre-command";
+        settings.DefaultPostExitCommand = "post-command";
+        settings.DefaultCheckFilesBeforeLaunch = true;
+        settings.DefaultAutoRepairMissingFiles = true;
+        settings.DefaultJvmArguments = "-Drepair-verification=leak";
+        settings.DefaultGameArguments = "--repair-leak";
+        settings.DefaultAutoJoinServerAddress = "example.test";
+        var commands = new RecordingCommands();
+        var integrity = new RecordingIntegrityService();
+        var launcher = new FakeLauncherFactory();
+        var service = new LaunchService(new FakeAccountSession(), integrity, launcher, new NoOpCrashMonitor(), commands,
+            new FakeJavaSelection(new JavaRuntimeInfo("Java", "17", 17, "x64", "", "", "")),
+            gameStartupReadinessWaiter: new ImmediateStartupReadinessWaiter());
+
+        var session = await service.LaunchAsync(
+            CreateInstance(settings.MinecraftDirectory, "Pack"), CreateAccount(), settings, null,
+            new LaunchRequestOptions { RepairVerification = true });
+        await session.ExitTask;
+        await Task.Delay(50);
+
+        Assert.False(commands.WasRun);
+        Assert.False(integrity.LastOptions?.AllowRepair ?? true);
+        var option = launcher.Launcher.LastOption!;
+        Assert.DoesNotContain("-Drepair-verification=leak", GetJvmArgumentValues(option));
+        Assert.DoesNotContain(option.ExtraGameArguments?.SelectMany(argument => argument.Values) ?? [],
+            value => value.Contains("--repair-leak", StringComparison.Ordinal));
+    }
+
+    private sealed class RecordingCommands : ILaunchCommandRunner
+    {
+        internal bool WasRun { get; private set; }
+        public Task RunAsync(string command, string workingDirectory, bool waitForExit, CancellationToken cancellationToken)
+        {
+            WasRun = true;
+            return Task.CompletedTask;
+        }
+    }
+
     [Fact]
     public async Task ManualJavaFailureDoesNotProvisionRuntime()
     {

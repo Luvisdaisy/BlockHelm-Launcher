@@ -29,3 +29,11 @@ public interface IJavaRuntimeProvisioningService
         IProgress<LauncherProgress>? progress,
         CancellationToken cancellationToken = default);
 }
+
+/// <summary>Only provision the Java major confirmed by the official game metadata and the user.</summary>
+public interface IVerifiedJavaRuntimeProvisioner
+{
+    Task<int?> GetMajorAsync(GameInstance instance, LauncherSettings settings, CancellationToken ct);
+    Task InstallAsync(GameInstance instance, LauncherSettings settings, int approvedMajor,
+        IProgress<LauncherProgress> progress, CancellationToken ct);
+}

@@ -87,7 +87,8 @@ private async Task ApplyGameLanguageAsync(
             return await javaRuntimeSelectionService.SelectForLaunchAsync(instance, settings, options, cancellationToken);
         }
         catch (JavaRuntimeSelectionException exception)
-            when (javaRuntimeProvisioningService is not null && IsAutomaticJavaRuntimeDiscoveryFailure(exception.Reason))
+            when (options?.ApprovedExtras is null && javaRuntimeProvisioningService is not null &&
+                  IsAutomaticJavaRuntimeDiscoveryFailure(exception.Reason))
         {
             // 仅自动发现缺失时允许安装内置 Java 后重试；用户手动配置错误仍应直接反馈。
             logger.LogInformation(

@@ -75,7 +75,17 @@ public sealed partial class AiSettingsViewModel(
         });
     }
 
-    private void LoadBehavior() => Stream = Saved.Stream;
+    [ObservableProperty] private string repairRounds = "";
+    [ObservableProperty] private string repairWait = "";
+    [ObservableProperty] private string repairTimeout = "";
+
+    private void LoadBehavior()
+    {
+        Stream = Saved.Stream;
+        RepairRounds = Saved.Repair.MaxRounds.ToString();
+        RepairWait = Saved.Repair.WaitSeconds.ToString();
+        RepairTimeout = Saved.Repair.TimeoutSeconds.ToString();
+    }
 
     private AiProviderCard Card(ChatProviderEntry provider) => new(provider, provider.Id == Saved.DefaultProviderId,
         status.GetValueOrDefault(provider.Id, Strings.Ai_Untested));
@@ -169,7 +179,13 @@ public sealed partial class AiSettingsViewModel(
     [RelayCommand]
     private Task SaveBehaviorAsync() => RunAsync(async () =>
     {
-        await SaveAsync(Saved with { Stream = Stream });
+        if (!int.TryParse(RepairRounds, out var rounds) || !int.TryParse(RepairWait, out var wait) ||
+            !int.TryParse(RepairTimeout, out var timeout) || !new RepairOptions(rounds, wait, timeout).IsValid)
+        {
+            Error = Strings.Ai_RepairRange;
+            return;
+        }
+        await SaveAsync(Saved with { Stream = Stream, Repair = new(rounds, wait, timeout) });
         LoadBehavior();
     });
 

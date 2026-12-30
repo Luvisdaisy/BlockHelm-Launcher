@@ -11,6 +11,22 @@ namespace Launcher.Tests.Views;
 
 public sealed class AiPageViewTemplateTests
 {
+    [Fact]
+    public void OnlyCrashFooterOffersAiAnalysisBetweenExportAndClose()
+    {
+        var views = Path.Combine(TestRepository.ProjectDirectory("Launcher.App"), "Views");
+        XNamespace wpf = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
+        var home = XDocument.Load(Path.Combine(views, "Home", "HomeLaunchPanelView.xaml"));
+        Assert.DoesNotContain("OpenAiForInstanceCommand", home.ToString());
+        Assert.Contains("{Binding LaunchCommand}", home.ToString());
+        var shell = XDocument.Load(Path.Combine(views, "Shell", "MainWindow.xaml"));
+        var ai = shell.Descendants(wpf + "Button").Single(b => (string?)b.Attribute("Command") == "{Binding AnalyzeCommand}");
+        Assert.Equal("{StaticResource AnalyzeDialogButtonStyle}", (string?)ai.Attribute("Style"));
+        Assert.Equal(new[] { "{Binding ViewReportCommand}", "{Binding ExportReportCommand}",
+            "{Binding AnalyzeCommand}", "{Binding CloseCommand}" },
+            ai.Parent!.Elements(wpf + "Button").Select(b => (string?)b.Attribute("Command")));
+    }
+
     // A bare ContentPresenter inside a DataTemplate renders the DataContext again and
     // re-applies the same implicit DataTemplate, overflowing the stack while rendering.
     [Fact]

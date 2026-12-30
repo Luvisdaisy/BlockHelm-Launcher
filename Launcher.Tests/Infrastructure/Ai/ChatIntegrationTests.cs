@@ -146,7 +146,7 @@ public sealed class ChatIntegrationTests : TestTempDirectory
         await SaveAsync(Url + "/", "first", secret);
         await SaveAsync(Url, "second", null);
         var restored = await LoadAsync();
-        Assert.Equal(new ChatConfiguration(Url, "second", true), restored);
+        Assert.Equal(new ChatConfiguration(Url, "second", true, Repair: new(5, 60, 180)), restored);
         var path = Path.Combine(Paths.AiDataDirectory, "config.json");
         var json = await File.ReadAllTextAsync(path);
         Assert.DoesNotContain(secret, json);
@@ -201,7 +201,9 @@ public sealed class ChatIntegrationTests : TestTempDirectory
         Assert.Contains("\"providers\"", json);
         Assert.DoesNotContain("secret", json);
         Assert.Equal("legacy", (await Configuration.LoadSettingsAsync()).DefaultProvider!.DefaultModel);
-        var savedBehavior = await config.SaveSettingsAsync(settings with { Stream = false });
+        Assert.Equal(new RepairOptions(5, 60, 180), settings.Repair);
+        var savedBehavior = await config.SaveSettingsAsync(settings with { Stream = false, Repair = new(2, 10, 50) });
+        Assert.Equal(new RepairOptions(2, 10, 50), (await config.LoadSettingsAsync()).Repair);
         Assert.Equal(new ChatGeneration(0, 512), (savedBehavior with { DefaultProviderId = second }).CurrentGeneration);
     }
 
@@ -271,7 +273,7 @@ public sealed class ChatIntegrationTests : TestTempDirectory
         await vm.SaveBehaviorCommand.ExecuteAsync(null);
         Assert.Equal("secret-4321", await Configuration.ResolveKeyAsync(Url, null, default, draft.Id));
         var active = ChatConfiguration.Resolve(await Configuration.LoadSettingsAsync());
-        Assert.Equal(new(Url, "alpha", true, ProviderId: draft.Id, Stream: false), active);
+        Assert.Equal(new(Url, "alpha", true, ProviderId: draft.Id, Stream: false, Repair: new(5, 60, 180)), active);
         vm.ShowProviderCommand.Execute(vm.Sections[0]);
         vm.EditProviderCommand.Execute(null);
         await vm.SaveProviderCommand.ExecuteAsync(null);

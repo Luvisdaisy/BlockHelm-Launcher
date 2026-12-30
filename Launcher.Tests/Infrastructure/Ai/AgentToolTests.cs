@@ -16,7 +16,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Launcher.Tests.Infrastructure.Ai;
 
-public sealed class AgentToolTests : TestTempDirectory
+public sealed partial class AgentToolTests : TestTempDirectory
 {
     private const string DefaultTarget = "Minecraft official · Fabric 0.17.0 · Fabric API basic";
     private const string Plan = "Fresh\n" + DefaultTarget + "\nAlpha release-a for speed, Beta release-b for display.";
@@ -780,7 +780,8 @@ public sealed class AgentToolTests : TestTempDirectory
     }
 
     private async Task<ChatSession> RunAsync(Func<AgentEvent, ApprovalDecision> decide, IAgentAuditLogger? audit = null,
-        ChatSession? history = null, Action<CancellationTokenSource>? onInstall = null, string? prompt = null)
+        ChatSession? history = null, Action<CancellationTokenSource>? onInstall = null, string? prompt = null,
+        RepairOptions? repair = null, Action<CancellationTokenSource>? onLaunch = null)
     {
         var settings = new TestSettingsService(this.settings);
         var loader = new FakeLoaderProvider
@@ -795,6 +796,7 @@ public sealed class AgentToolTests : TestTempDirectory
             new FakeLoaderProvider { Kind = LoaderKind.Vanilla }], new ModrinthService(http), settings);
         var plans = new InstancePlanService(versions, catalog, settings);
         var registry = new AgentToolRegistry([
+            .. AdditionalTools(settings),
             new ListMinecraftVersionsTool(versions), new GetLoaderVersionsTool(versions),
             new ResolveTargetVersionsTool(versions),
             new ListInstancesTool(instances, settings, catalog), new SearchModsTool(catalog), new ModVersionsTool(catalog),
@@ -805,10 +807,14 @@ public sealed class AgentToolTests : TestTempDirectory
         using var client = new OpenAiStreamingClient(http, new DpapiChatConfigurationStore(Paths, NullLogger<DpapiChatConfigurationStore>.Instance),
             NullLogger<OpenAiStreamingClient>.Instance);
         var loop = new AgentLoop(client, History, registry, audit ?? new JsonlAgentAuditLogger(Paths, "test"),
-            NullLogger<AgentLoop>.Instance);
+            NullLogger<AgentLoop>.Instance, new RepairCoordinator(new(instances, settings, host), launches,
+                host, new RepairBoundary(), new Launcher.App.ViewModels.Ai.RepairReportFormatter(),
+                NullLogger<RepairCoordinator>.Instance));
         using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        host.Launched = onLaunch is null ? null : () => onLaunch(cancel);
         var session = history ?? ChatSession.Create();
-        await loop.RunAsync(session, new("http://localhost:8888/v1", "model", false), prompt ?? (history is null ? "make a client" : "继续"), e =>
+        await loop.RunAsync(session, new("http://localhost:8888/v1", "model", false, Repair: repair)
+            { AnalyzeFailure = repair is not null }, prompt ?? (history is null ? "make a client" : "继续"), e =>
         {
             events.Add(e);
             if (e.Kind == AgentEventKind.ToolExecutionStart && e.Tool?.Name == "install_mod")
@@ -820,7 +826,7 @@ public sealed class AgentToolTests : TestTempDirectory
                 cancel.Cancel();
             else
                 loop.Decide(e.Message!.Id, decision);
-        }, cancel.Token);
+        }, cancel.Token, linkedInstance);
         Assert.Equal(AgentEventKind.AgentSettled, events.Last().Kind);
         return await History.LoadAsync(session.Id);
     }
@@ -900,7 +906,7 @@ public sealed class AgentToolTests : TestTempDirectory
         public bool RequiresApi { get; set; }
         public bool InstallsApiTransitively { get; set; }
         public List<string> Installed { get; } = [];
-        private readonly List<LocalMod> mods = [new() { FileName = "library.jar", IsEnabled = true }];
+        private readonly List<LocalMod> mods = [new() { FileName = "library.jar", Name = "Library", IsEnabled = true }];
 
         public Task<IReadOnlyList<MinecraftVersionInfo>> GetVersionsAsync(DownloadSourcePreference preference,
             CancellationToken ct, int limit) => Task.FromResult<IReadOnlyList<MinecraftVersionInfo>>([
@@ -912,7 +918,7 @@ public sealed class AgentToolTests : TestTempDirectory
 
         private ResourceProject Project(string id) => new()
         {
-            ProjectId = id, Source = ResourceProjectSource.Modrinth,
+            ProjectId = id, Slug = id, Source = ResourceProjectSource.Modrinth,
             Title = ReplayMods?[id].Title ?? (id == "a" ? ModATitle ?? "Alpha" : "Beta")
         };
 
@@ -936,6 +942,7 @@ public sealed class AgentToolTests : TestTempDirectory
             ResourceProjectVersion Version(string id, string type, string? game = null, string? loader = null) => new()
             {
                 VersionId = id, VersionNumber = ReplayMods?[request.ProjectId].Number ?? type + "-" + id, VersionType = type, FileName = id + ".jar",
+                FileHashes = [new(ResourceFileHashAlgorithm.Sha512, new string('a', 128))],
                 ExpectedFileSize = Size, Loaders = [loader ?? request.Loader.ToString().ToLowerInvariant()],
                 GameVersions = [game ?? request.MinecraftVersion],
                 RequiredDependencies = RequiresApi ? [new() { Project = new() { Slug = "fabric-api" } }] : []
@@ -967,7 +974,7 @@ public sealed class AgentToolTests : TestTempDirectory
             if (Fail)
                 throw new IOException("secret-failure");
             Installed.Add(version.VersionId);
-            mods.Add(new() { FileName = version.FileName, IsEnabled = true });
+            mods.Add(new() { FileName = version.FileName, IsEnabled = true, ModId = version.VersionId });
             return Task.FromResult(version.FileName);
         }
 
@@ -979,7 +986,7 @@ public sealed class AgentToolTests : TestTempDirectory
         public Task<bool> ProjectVersionDownloadExistsAsync(ResourceProjectVersion version, string path, CancellationToken ct) =>
             throw new NotSupportedException();
         public Task<bool> ProjectVersionInstallExistsAsync(ResourceProjectVersion version, GameInstance instance, CancellationToken ct) =>
-            throw new NotSupportedException();
+            Task.FromResult(mods.Any(m => m.FileName == version.FileName));
         public Task<LocalMod> ImportAsync(GameInstance instance, string path, bool overwrite, CancellationToken ct) =>
             throw new NotSupportedException();
         public Task SetEnabledAsync(LocalMod mod, bool enabled, CancellationToken ct) => throw new NotSupportedException();

@@ -14,7 +14,7 @@ namespace Launcher.Application.Services.Ai;
 
 public sealed partial class AgentLoop(
     ILlmClient client, IChatSessionStore store, IAgentToolRegistry registry,
-    IAgentAuditLogger audit, ILogger<AgentLoop> logger) : IAgentLoop
+    IAgentAuditLogger audit, ILogger<AgentLoop> logger, RepairCoordinator? repairs = null) : IAgentLoop
 {
     // Enough for a complete search/version/install cycle for each mod, with bounded retries.
     internal const int MaximumSteps = 80;
@@ -25,8 +25,12 @@ public sealed partial class AgentLoop(
         decision is ApprovalDecision.Once or ApprovalDecision.Rejected
         && pending.TryGetValue(messageId, out var gate) && gate.TrySetResult(decision);
 
+    public Task RunAsync(ChatSession session, ChatConfiguration configuration, string prompt,
+        Action<AgentEvent> publish, CancellationToken cancellationToken) =>
+        RunAsync(session, configuration, prompt, publish, cancellationToken, null);
+
     public async Task RunAsync(ChatSession session, ChatConfiguration configuration, string prompt,
-        Action<AgentEvent> publish, CancellationToken cancellationToken)
+        Action<AgentEvent> publish, CancellationToken cancellationToken, AgentInstanceContext? linkedInstance)
     {
         var started = Stopwatch.GetTimestamp();
         var model = configuration.Model;
@@ -35,7 +39,8 @@ public sealed partial class AgentLoop(
             ? SensitiveLogText.Redact(model) : "<redacted>";
         logger.LogInformation("AI turn started. ChatId={ChatId} HistoryCount={Count} Provider={Provider} ProviderId={ProviderId} Model={Model}",
             session.Id, session.Messages.Count, configuration.Provider, configuration.ProviderId, safeModel);
-        var context = new AgentToolContext();
+        prompt = AnalyzeErrorTextTool.Sanitize(prompt);
+        var context = new AgentToolContext { ChatId = session.Id, LinkedInstance = linkedInstance, UserText = prompt };
         var disabledReplies = 0;
         var planRejections = 0;
         publish(new(AgentEventKind.AgentStart));
@@ -43,7 +48,14 @@ public sealed partial class AgentLoop(
         ChatMessage? final = null;
         try
         {
-            context.Discovery.Restore(session);
+            if (configuration.AnalyzeFailure)
+            {
+                if (linkedInstance is not { HasFailure: true } || repairs is null || session.Messages.Count != 0)
+                    throw new ChatException(ChatError.Configuration);
+                context.Cycle = new(linkedInstance, configuration.Repair is { IsValid: true } options ? options : new());
+            }
+            else if (linkedInstance is null)
+                context.Discovery.Restore(session);
             for (var step = 0; step < MaximumSteps; step++)
             {
                 publish(new(AgentEventKind.TurnStart));
@@ -83,7 +95,7 @@ public sealed partial class AgentLoop(
                 // Some models emit the plan as a complete text answer, then need a separate
                 // generation to request the approval card. Never infer a tool call from text.
                 var followUp = calls.Length == 0 && error == ChatError.None && !context.Closed
-                    && !context.PlanFollowUp && context.Created is null && !context.Discovery.ResolutionFailed
+                    && !context.InLaunchFlow && context.Inspection is null && !context.PlanFollowUp && context.Created is null && !context.Discovery.ResolutionFailed
                     && context.Prepared is null
                     && context.HasVersions(reply.Parts[0].Text);
                 if (context.Created is null && error == ChatError.None)
@@ -95,13 +107,19 @@ public sealed partial class AgentLoop(
                     break;
                 }
 
+                var offered = context.Available(registry.Definitions);
+                // A retry must be based on the new observation, never on a queued write.
+                if (context.Cycle is not null && calls.Length > 1)
+                    offered = offered.Where(t => !registry.Tools[t.Name].RequiresApproval).ToArray();
+                if (calls.Any(p => p.Tool?.Name == "analyze_error_text"))
+                    offered = offered.Where(t => t.Name == "analyze_error_text").ToArray();
                 context.PlanFollowUp = followUp;
 
                 session = await CommitAsync(session, reply).ConfigureAwait(false);
                 foreach (var part in calls)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    var result = await ExecuteAsync(session, part.Tool!, context, publish, cancellationToken)
+                    var result = await ExecuteAsync(session, part.Tool!, context, offered, publish, cancellationToken)
                         .ConfigureAwait(false);
                     session = await CommitAsync(session, result).ConfigureAwait(false);
                     cancellationToken.ThrowIfCancellationRequested();
@@ -120,6 +138,8 @@ public sealed partial class AgentLoop(
                         context.Rollback = null;
                 }
                 publish(new(AgentEventKind.TurnEnd));
+                if (context.Cycle?.Terminal is not null)
+                    break;
                 if (step == MaximumSteps - 1)
                     error = ChatError.StepLimit;
             }
@@ -133,6 +153,22 @@ public sealed partial class AgentLoop(
             publish(new(AgentEventKind.TurnEnd, Error: error));
         }
 
+        if (context.Cycle is { } cycle && (cycle.Terminal is not null || cycle.Attempts.Count > 0))
+        {
+            // A tool-free, deterministic conclusion survives provider outages, cancellation and step limits.
+            if (final is not null)
+            {
+                try { session = await CommitAsync(session, final).ConfigureAwait(false); }
+                catch (ChatException) { error = ChatError.Storage; }
+            }
+            var outcome = cycle.Terminal ?? (error == ChatError.Stopped ? "cancelled" : "manual");
+            var report = repairs!.Report(cycle, outcome);
+            final = Next(session, ChatRole.Assistant, [new(ChatPartKind.Text, ChatPartState.Done, report)]);
+            publish(new(AgentEventKind.MessageStart, final));
+            publish(new(AgentEventKind.MessageEnd, final));
+            logger.LogInformation("AI repair stopped. Chat={Chat} Attempts={Count} Outcome={Outcome}",
+                session.Id, cycle.Attempts.Count, outcome);
+        }
         publish(new(AgentEventKind.AgentEnd, Error: error));
         if (final is not null)
         {

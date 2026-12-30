@@ -63,13 +63,16 @@ public abstract class AgentTool(string name, string description, bool write, par
 }
 
 public sealed class ListInstancesTool(IGameInstanceService instances, ISettingsService settings, IModService mods)
-    : AgentTool("list_instances", "List local instances and mod counts to avoid duplicate names.", false)
+    : AgentTool("list_instances", "List local instances and mod counts before building or launching. Use the exact name with inspect_launch before launch or inspect_instance for optimization.", false)
 {
     public override async Task<ToolResult> ExecuteAsync(JsonElement args, AgentToolContext context,
         IProgress<ToolProgress> progress, CancellationToken cancellationToken)
     {
         context.Instances = null;
-        var list = await instances.GetStoredInstancesAsync(await settings.LoadAsync(cancellationToken), cancellationToken);
+        var prefs = await settings.LoadAsync(cancellationToken);
+        var list = await instances.GetStoredInstancesAsync(prefs, cancellationToken);
+        if (context.LinkedInstance is { } linked)
+            list = list.Where(i => linked.Matches(i, prefs)).ToArray();
         var items = new List<object>();
         foreach (var instance in list)
         {
@@ -86,7 +89,8 @@ public sealed class ListInstancesTool(IGameInstanceService instances, ISettingsS
 }
 
 public sealed class SearchModsTool(IResourceCatalogService catalog)
-    : AgentTool("search_mods", "Search Modrinth for one mod by English title on the active Minecraft and loader target.",
+    : AgentTool("search_mods", "Search Modrinth for one mod by English title on the active Minecraft and loader target. " +
+        "Check title, description and downloads. Skip unavailable projects, avoid unrelated add-ons.",
         false, Text("query"))
 {
     public override ToolPreview Preview(JsonElement args, AgentToolContext context) =>
@@ -125,7 +129,7 @@ public sealed class SearchModsTool(IResourceCatalogService catalog)
 
 public sealed class ModVersionsTool(IResourceCatalogService catalog)
     : AgentTool("get_mod_versions", "Use projectId from search_mods. Optionally pin one exact versionId or versionNumber " +
-        "across all compatible files. Otherwise latestCompatibleId selects the newest release or beta.",
+        "across all compatible files. Otherwise latestCompatibleId selects the newest release or beta. Label beta releases. Use metadata, not filenames, for compatibility.",
         false, Text("projectId"), Text("versionNumber", optional: true), Text("versionId", optional: true))
 {
     public override ToolPreview? Preview(JsonElement args, AgentToolContext context) =>
@@ -247,4 +251,17 @@ public sealed class InstanceModsTool(IGameInstanceService instances, ISettingsSe
             instance.Name, context.Verified, mods = installed.Select(m => new { m.FileName, m.IsEnabled })
         });
     }
+}
+
+public sealed class ModRecommendationsTool()
+    : AgentTool("get_mod_recommendations",
+        "Look up default performance and convenience sets before recommending mods. Only include onRequest mods " +
+        "when explicitly requested. Verify each candidate with search_mods and get_mod_versions before planning.", false)
+{
+    public override Task<ToolResult> ExecuteAsync(JsonElement args, AgentToolContext context,
+        IProgress<ToolProgress> progress, CancellationToken cancellationToken) =>
+        Task.FromResult(ToolResult.Success(new
+        {
+            ModRecommendations.Performance, ModRecommendations.Convenience, ModRecommendations.OnRequest
+        }));
 }

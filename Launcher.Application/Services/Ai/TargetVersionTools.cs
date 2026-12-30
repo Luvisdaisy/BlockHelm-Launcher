@@ -120,7 +120,8 @@ public sealed class ResolveTargetVersionsTool(TargetVersionCatalog catalog)
     : AgentTool("resolve_target_versions",
         "Resolve and activate exact Minecraft and loader versions. Defaults: newest release, fabric, first stable loader. " +
         "fabricApiVersion (Fabric only): exact compatible version ID, latest_stable (default) or none. " +
-        "Empty arguments reuse an active target. Only a changed target resets mod choices.",
+        "Empty arguments reuse an active target. Only a changed target resets mod choices. " +
+        "Honor explicit pins. Look up ranges first. On failure offer candidates, never silently change versions.",
         false, Text("minecraftVersion", optional: true), LoaderField(), Text("loaderVersion", optional: true),
         Text("fabricApiVersion", optional: true))
 {

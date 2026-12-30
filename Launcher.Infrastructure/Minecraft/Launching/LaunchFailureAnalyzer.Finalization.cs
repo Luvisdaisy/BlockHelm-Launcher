@@ -24,6 +24,7 @@ private static LaunchFailureAnalysis FinalizeAnalysis(
                 ModName = SanitizeValue(context, detail.ModName, 200),
                 ModVersion = SanitizeValue(context, detail.ModVersion, 120),
                 DependencyName = SanitizeValue(context, detail.DependencyName, 200),
+                DependencyId = SanitizeValue(context, detail.DependencyId, 96),
                 RequiredVersion = SanitizeValue(context, detail.RequiredVersion, 160),
                 CurrentVersion = SanitizeValue(context, detail.CurrentVersion, 160),
                 OriginalReason = SanitizeEvidenceLine(context, detail.OriginalReason),

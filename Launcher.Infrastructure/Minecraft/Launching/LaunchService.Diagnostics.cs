@@ -88,6 +88,7 @@ public sealed partial class LaunchService
             diagnostic?.Analysis,
             diagnostic?.FailureSummary ?? LaunchDiagnosticRedactor.Redact(failureSummary, context.SensitiveValues))
         {
+            InstanceDirectory = context.InstanceDirectory,
             DiagnosticCandidates = diagnostic?.DiagnosticCandidates ?? [],
             ExportSensitiveValues = context.SensitiveValues.ToArray()
         };

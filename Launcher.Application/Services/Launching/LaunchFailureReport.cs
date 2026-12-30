@@ -29,6 +29,9 @@ public sealed record LaunchFailureReport(
     LaunchFailureAnalysis? Analysis = null,
     string? FailureSummary = null)
 {
+    public string? InstanceDirectory { get; init; }
+    public string OutputTail { get; init; } = "";
+
     public IReadOnlyList<LaunchDiagnosticReference> DiagnosticCandidates { get; init; } = [];
 
     public IReadOnlyList<string> ExportSensitiveValues { get; init; } = [];

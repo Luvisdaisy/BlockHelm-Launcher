@@ -1648,7 +1648,7 @@
             <controls:DialogHost x:Name="LaunchStatusDialogHost"
                                  Grid.ColumnSpan="2"
                                  Grid.RowSpan="2"
-                                 DialogWidth="460"
+                                 DialogWidth="620"
                                  UseIntegratedOverlay="True"
                                  IsOpen="{Binding IsOpen}"
                                  DataContext="{Binding LaunchStatusDialog}">
@@ -1752,6 +1752,11 @@
                                 Margin="{StaticResource DialogTrailingButtonMargin}"
                                 Content="{x:Static res:Strings.Dialog_ExportLaunchReportButton}"
                                 Command="{Binding ExportReportCommand}" />
+                        <Button Style="{StaticResource AnalyzeDialogButtonStyle}"
+                                ToolTip="{x:Static res:Strings.Ai_AnalysisPrivacy}"
+                                Margin="{StaticResource DialogTrailingButtonMargin}"
+                                Content="{x:Static res:Strings.Ai_AnalyzeFailureButton}"
+                                Command="{Binding AnalyzeCommand}" />
                         <Button Style="{StaticResource LauncherPrimaryDialogButtonStyle}"
                                 Margin="{StaticResource DialogTrailingButtonMargin}"
                                 Content="{x:Static res:Strings.Confirm_Button}"

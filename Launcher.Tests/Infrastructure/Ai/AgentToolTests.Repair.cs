@@ -1,0 +1,152 @@
+﻿/*
+ * BlockHelm Launcher
+ * Copyright (C) 2026 Quan Zhou
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+
+using System.Text.Json;
+using Launcher.App.Resources;
+using Launcher.Application.Services;
+using Launcher.Application.Services.Ai;
+using Launcher.Domain.Models.Ai;
+using Launcher.Infrastructure.Ai;
+
+namespace Launcher.Tests.Infrastructure.Ai;
+
+public sealed partial class AgentToolTests
+{
+    private GameInstance CrashPack()
+    {
+        var pack = LinkPack(new(LaunchFailureKind.RuntimeAbnormalExit, "Pack", "Pack", 1, null, null,
+            new(LaunchFailureCategory.OutOfMemory, "", "", "")) { OutputTail = "ERROR old crash" });
+        Directory.CreateDirectory(pack.InstanceDirectory);
+        return pack;
+    }
+
+    private void PlanMemory(int amount)
+    {
+        script.Call("inspect_instance", Pack);
+        script.Call("set_instance_memory", new { mode = "manual", memoryMb = amount });
+    }
+
+    [Theory]
+    [InlineData(ApprovalDecision.Cancelled)]
+    [InlineData(ApprovalDecision.Rejected)]
+    public async Task RepairNeedsLiveConsentAndRejectsUnrelatedTools(ApprovalDecision decision)
+    {
+        var pack = CrashPack();
+        script.Call("repair_game_files", new { });
+        script.Call("authorize_launch_option", new { option = "AutoRepair" });
+        script.Call("install_required_java", new { });
+        script.Call("remove_mod", new { fileName = "../saves/data.jar" });
+        script.Call("add_repair_mod", new { slug = "https://other" });
+        PlanMemory(5120);
+        await RunAsync(_ => decision, repair: new());
+        Assert.Single(Approvals);
+        Assert.All(Results.Take(5), result => Assert.Equal(ToolStage.Failed, result.Stage));
+        Assert.Equal(4096, pack.MemoryMb);
+        Assert.Equal(0, host.Started);
+        Assert.Equal(0, host.Repairs);
+        Assert.Empty(catalog.Installed);
+    }
+
+    [Fact]
+    public async Task FifthFailureStopsBeforeSixthWriteWithFreshRedactedEvidenceAndDurableReport()
+    {
+        CrashPack();
+        host.Failure = new LaunchProcessExitedException(new LaunchFailureReport(
+            LaunchFailureKind.StartupAbnormalExit, "Pack", "Pack", 9, null, null,
+            new(LaunchFailureCategory.ModVersionIncompatible, "", "", ""))
+            { OutputTail = "new failure SECRET", ExportSensitiveValues = ["SECRET"] });
+        script.Call("analyze_error_text", new { });
+        for (var i = 0; i < 6; i++)
+            PlanMemory(4608 + i * 128);
+        var saved = await RunAsync(_ => ApprovalDecision.Once, repair: new());
+        Assert.Single(Approvals);
+        Assert.Equal(5, host.Started);
+        Assert.Equal(4, saved.Messages.SelectMany(m => m.Parts).Count(p => p.Approval == ApprovalDecision.ApprovedPlan));
+        Assert.Contains("approved_plan", Audit);
+        Assert.Contains("new failure", script.Requests[3].GetRawText());
+        Assert.DoesNotContain("SECRET", JsonSerializer.Serialize(saved) + JsonSerializer.Serialize(script.Requests) + Audit);
+        var final = saved.Messages.Last();
+        Assert.True(final.IsFinal);
+        Assert.Contains(string.Format(Strings.Ai_RepairLimit, 5), final.Parts[0].Text);
+        Assert.Contains(Strings.Ai_RepairAdvice, final.Parts[0].Text);
+        Assert.Contains("new failure", final.Parts[0].Text);
+        Assert.Equal(5, final.Parts[0].Text.Split(Strings.Ai_SetMemory).Length - 1);
+    }
+
+    [Fact]
+    public async Task TimeoutReplansOnceAndReadinessEndsDespiteOldErrors()
+    {
+        var pack = CrashPack();
+        host.TimeoutOnce = true;
+        PlanMemory(4608);
+        PlanMemory(5120);
+        PlanMemory(5632);
+        var saved = await RunAsync(_ => ApprovalDecision.Once, repair: new(3, 0, 1));
+        Assert.Single(Approvals);
+        Assert.Equal(2, host.Started);
+        Assert.Equal(5120, pack.MemoryMb);
+        Assert.True(host.Options?.RepairVerification);
+        Assert.Equal(LaunchExtras.None, host.Options?.ApprovedExtras);
+        Assert.Contains("timeout", script.Requests[2].GetRawText());
+        Assert.Contains(Strings.Ai_RepairReady, saved.Messages.Last().Parts[0].Text);
+    }
+
+    [Fact]
+    public async Task UserStopDuringVerificationKeepsAppliedChangeAndReportsInterruption()
+    {
+        var pack = CrashPack();
+        PlanMemory(4608);
+        PlanMemory(5120);
+        var saved = await RunAsync(_ => ApprovalDecision.Once, repair: new(5, 30, 60),
+            onLaunch: cancel => cancel.Cancel());
+        Assert.Single(Approvals);
+        Assert.Equal(1, host.Started);
+        Assert.Equal(4608, pack.MemoryMb);
+        var final = saved.Messages.Last();
+        Assert.True(final.IsFinal);
+        Assert.Contains(Strings.Ai_RepairStopped, final.Parts[0].Text);
+        Assert.Contains(Strings.Ai_VerificationStopped, final.Parts[0].Text);
+    }
+
+    [Fact]
+    public async Task RemovalOnlyMovesTheApprovedJarWithinModsAndRechecksItsContents()
+    {
+        var pack = CrashPack();
+        var mod = Assert.Single(await catalog.GetModsAsync(pack, default));
+        var directory = Directory.CreateDirectory(Path.Combine(pack.InstanceDirectory, "mods"));
+        mod.FullPath = Path.Combine(directory.FullName, mod.FileName);
+        await File.WriteAllTextAsync(mod.FullPath, "original");
+        script.Call("remove_mod", new { fileName = mod.FileName });
+        await RunAsync(_ =>
+        {
+            File.WriteAllText(mod.FullPath, "changed");
+            return ApprovalDecision.Once;
+        }, repair: new(1, 0, 1));
+        Assert.Equal("mod_changed", Results.Last().ErrorCode);
+        Assert.Equal("changed", await File.ReadAllTextAsync(mod.FullPath));
+        Assert.Equal(0, host.Started);
+
+        script.Call("remove_mod", new { fileName = mod.FileName });
+        await RunAsync(_ => ApprovalDecision.Once, repair: new(1, 0, 1));
+        Assert.Equal(2, Approvals.Count());
+        Assert.False(File.Exists(mod.FullPath));
+        Assert.Equal("changed", await File.ReadAllTextAsync(mod.FullPath + ".removed"));
+        Assert.Equal(1, host.Started);
+    }
+
+    [Fact]
+    public async Task RepairBoundaryRejectsSaveAndSiblingPathsEvenForMatchingJarNames()
+    {
+        var pack = CrashPack();
+        var boundary = new RepairBoundary();
+        foreach (var path in new[] { Path.Combine(pack.InstanceDirectory, "saves"), TempRoot })
+        {
+            var mod = new LocalMod { FileName = "data.jar", FullPath = Path.Combine(path, "data.jar") };
+            await Assert.ThrowsAsync<InvalidDataException>(() => boundary.FingerprintAsync(pack, mod, default));
+            Assert.Throws<InvalidDataException>(() => boundary.Remove(pack, mod));
+        }
+    }
+}

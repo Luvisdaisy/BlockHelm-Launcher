@@ -404,6 +404,11 @@
         </Style.Triggers>
     </Style>
 
+    <Style x:Key="AnalyzeDialogButtonStyle" TargetType="Button" BasedOn="{StaticResource DialogButtonStyle}">
+        <Setter Property="Background" Value="{DynamicResource Brush.Ai.Analyze}" />
+        <Setter Property="Foreground" Value="{DynamicResource Brush.Ai.AnalyzeText}" />
+    </Style>
+
     <Style x:Key="PrimaryDialogButtonStyle" TargetType="Button" BasedOn="{StaticResource DialogButtonStyle}">
         <Setter Property="Foreground" Value="{DynamicResource Brush.FFFFFF}" />
         <Setter Property="Background" Value="{DynamicResource Brush.0891FE}" />

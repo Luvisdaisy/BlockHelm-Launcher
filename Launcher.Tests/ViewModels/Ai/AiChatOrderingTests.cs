@@ -250,14 +250,62 @@ public sealed class AiChatOrderingTests
         .Select(part => part.ToolGroup is null ? part.Text : "steps")
         .ToArray();
 
-    private static AiChatViewModel CreateViewModel(IAgentLoop loop)
+    [Fact]
+    public async Task HomeAndFailureNavigationKeepConversationAndAllowSwitchingAndClearing()
+    {
+        var instances = new FakeGameInstanceService();
+        var pack = new GameInstance { Name = "Pack", VersionName = "Pack", InstanceDirectory = "pack" };
+        instances.CreatedInstances.AddRange([pack, new() { Name = "Other", InstanceDirectory = "other" }]);
+        var vm = CreateViewModel(new ScriptedLoop(_ => { }), instances);
+        var session = vm.ActiveSessionId;
+        vm.Prompt = "draft";
+        Assert.True(await vm.FocusInstanceAsync(pack));
+        Assert.Equal("draft", vm.Prompt);
+        Assert.Equal("Pack", vm.LinkedInstance?.InstanceName);
+        vm.LinkedInstance = vm.LinkChoices.Last();
+        Assert.Equal("Other", vm.LinkedInstance?.InstanceName);
+        vm.ClearLinkedInstanceCommand.Execute(null);
+        Assert.Null(vm.LinkedInstance);
+        vm.Prompt = "";
+        Assert.True(await vm.FocusInstanceAsync(null, new(Launcher.Application.Services.LaunchFailureKind.StartupFailed,
+            "Pack", "Pack", null, null, null)));
+        Assert.True(vm.LinkedInstance?.HasFailure);
+        Assert.Equal(Strings.Ai_AnalyzePrompt, vm.Prompt);
+        Assert.Equal(session, vm.ActiveSessionId);
+    }
+
+    [Fact]
+    public async Task CrashAnalysisStartsFreshWithRedactedReportAndCurrentOutput()
+    {
+        var instances = new FakeGameInstanceService();
+        instances.CreatedInstances.Add(new() { Name = "Pack", VersionName = "Pack", InstanceDirectory = "pack",
+            MinecraftVersion = "1.20.1", Loader = LoaderKind.Fabric });
+        var loop = new ScriptedLoop(_ => { });
+        var vm = CreateViewModel(loop, instances);
+        var session = vm.ActiveSessionId;
+        vm.Prompt = "another conversation";
+        Assert.True(await vm.PrepareAnalysisAsync(new(Launcher.Application.Services.LaunchFailureKind.RuntimeAbnormalExit,
+            "Pack", "Pack", 17, null, null) { OutputTail = "trace SECRET\n--accessToken PRIVATE", ExportSensitiveValues = ["SECRET"] }));
+        await vm.SendCommand.ExecuteAsync(null);
+        Assert.NotEqual(session, vm.ActiveSessionId);
+        Assert.True(loop.Repair);
+        Assert.Contains("Pack", loop.Question);
+        Assert.Contains("1.20.1", loop.Question);
+        Assert.Contains("17", loop.Question);
+        Assert.Contains("trace", loop.Question);
+        Assert.DoesNotContain("SECRET", loop.Question);
+        Assert.DoesNotContain("PRIVATE", loop.Question);
+        Assert.DoesNotContain("another conversation", loop.Question);
+    }
+
+    private static AiChatViewModel CreateViewModel(IAgentLoop loop, FakeGameInstanceService? instances = null)
     {
         var dispatcher = ImmediateUiDispatcher.Instance;
         var configuration = new AiConfigurationViewModel(new EmptyConfigurationStore(),
             NullLogger<AiConfigurationViewModel>.Instance);
         return new AiChatViewModel(loop, new MemorySessionStore(), configuration, dispatcher,
             new ClipboardService(dispatcher, NullLogger<ClipboardService>.Instance),
-            new FloatingMessageService(), NullLogger<AiChatViewModel>.Instance);
+            new FloatingMessageService(), NullLogger<AiChatViewModel>.Instance, instances, new TestSettingsService(new()));
     }
 
     private static ChatMessage Message(ChatRole role, params ChatPart[] parts) =>
@@ -276,10 +324,14 @@ public sealed class AiChatOrderingTests
         public Task RunAsync(ChatSession session, ChatConfiguration configuration, string prompt,
             Action<AgentEvent> publish, CancellationToken cancellationToken)
         {
+            Question = prompt;
+            Repair = configuration.AnalyzeFailure;
             script(publish);
             return Task.CompletedTask;
         }
 
+        public string Question { get; private set; } = "";
+        public bool Repair { get; private set; }
         public (Guid, ApprovalDecision) Decision { get; private set; }
 
         public bool Decide(Guid messageId, ApprovalDecision decision)

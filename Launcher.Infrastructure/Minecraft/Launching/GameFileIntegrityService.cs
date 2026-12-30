@@ -114,7 +114,7 @@ internal sealed class GameFileIntegrityService : IGameFileIntegrityService
                 before = await ValidateAsync(request, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception exception) when (
-                options.AllowRepair
+                options.AllowRepair && options.ExpectedFailures is null
                 && request.LoaderIdentity is not null
                 && exception is IOException or InvalidDataException or JsonException)
             {
@@ -153,7 +153,8 @@ internal sealed class GameFileIntegrityService : IGameFileIntegrityService
                     90));
                 return before;
             }
-            if (!options.AllowRepair)
+            if (!options.AllowRepair || options.ExpectedFailures is { } expected &&
+                !before.Failures.SequenceEqual(expected))
                 return before;
 
             await RepairAsync(request, progress, cancellationToken).ConfigureAwait(false);

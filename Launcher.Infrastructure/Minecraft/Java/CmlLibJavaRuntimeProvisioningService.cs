@@ -17,6 +17,7 @@
  * SPDX-License-Identifier: GPL-3.0-only
  */
 
+using System.IO;
 using System.Net.Http;
 using CmlLib.Core;
 using CmlLib.Core.Version;
@@ -28,7 +29,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Launcher.Infrastructure.Minecraft;
 
 public sealed class CmlLibJavaRuntimeProvisioningService
-    : IJavaRuntimeProvisioningService, ILoaderInstallerJavaRuntimeProvisioner
+    : IJavaRuntimeProvisioningService, ILoaderInstallerJavaRuntimeProvisioner, IVerifiedJavaRuntimeProvisioner
 {
     private const double ProgressStartPercent = 90;
     private const double ProgressEndPercent = 94;
@@ -117,8 +118,30 @@ public sealed class CmlLibJavaRuntimeProvisioningService
         }
     }
 
-    async Task ILoaderInstallerJavaRuntimeProvisioner.ProvisionAsync(
-        LoaderInstallerJavaRuntimeRequest request,
+    public async Task<int?> GetMajorAsync(GameInstance instance, LauncherSettings settings, CancellationToken ct)
+    {
+        var requirement = JavaRuntimeSelectionService.ResolveCompatibilityRequirement(instance, settings);
+        if (requirement.IsConflicting || requirement.RecommendedMajorVersion is not int major ||
+            JavaRuntimeSelectionService.ResolveEffectiveSelection(instance, settings).Mode != JavaSelectionMode.Auto)
+            return null;
+
+        using var ownedClient = metadataHttpClient is null ? MinecraftHttpClientFactory.CreateTransportClient() : null;
+        var json = await VanillaVersionMetadataClient.DownloadVersionJsonAsync(metadataHttpClient ?? ownedClient!,
+            instance.MinecraftVersion, settings.DownloadSourcePreference, settings.DownloadSpeedLimitMbPerSecond,
+            downloadSpeedLimitState, logger, ct).ConfigureAwait(false);
+        return json["javaVersion"]?["majorVersion"]?.GetValue<int>() == major ? major : null;
+    }
+
+    public Task InstallAsync(GameInstance instance, LauncherSettings settings, int approvedMajor,
+        IProgress<LauncherProgress> progress, CancellationToken ct) =>
+        ProvisionAsync(new(instance.MinecraftVersion, instance.VersionName, instance.Loader, instance.LoaderVersion,
+            settings.MinecraftDirectory, settings.DownloadSourcePreference, settings.DownloadSpeedLimitMbPerSecond,
+            progress), approvedMajor, ct);
+
+    Task ILoaderInstallerJavaRuntimeProvisioner.ProvisionAsync(LoaderInstallerJavaRuntimeRequest request,
+        CancellationToken cancellationToken) => ProvisionAsync(request, null, cancellationToken);
+
+    private async Task ProvisionAsync(LoaderInstallerJavaRuntimeRequest request, int? approvedMajor,
         CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(request.MinecraftVersion);
@@ -163,6 +186,8 @@ public sealed class CmlLibJavaRuntimeProvisioningService
                     logger,
                     cancellationToken)
                 .ConfigureAwait(false);
+            if (approvedMajor is not null && versionJson["javaVersion"]?["majorVersion"]?.GetValue<int>() != approvedMajor)
+                throw new InvalidDataException("Java major changed after approval.");
             var version = JsonVersionParser.ParseFromJsonString(
                 versionJson.ToJsonString(),
                 new JsonVersionParserOptions());

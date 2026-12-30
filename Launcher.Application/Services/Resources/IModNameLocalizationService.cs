@@ -21,5 +21,8 @@ public interface IModNameLocalizationService
 
     int? FindMcmodIdByProjectSlug(ResourceProjectSource source, string? slug);
 
+    // A missing or ambiguous match must never be treated as an installable dependency.
+    string? FindUniqueModrinthSlug(string modId) => null;
+
     string? FindSearchTerm(ResourceProjectSource source, string query);
 }

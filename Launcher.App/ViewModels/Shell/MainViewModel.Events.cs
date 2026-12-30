@@ -209,6 +209,17 @@ public Task SyncExternalInstanceCatalogAsync()
             accountItem.AvatarUrl = AccountPage.SelectedAccount?.AvatarUrl;
     }
 
+    private async Task AnalyzeFailureAsync(LaunchFailureReport report)
+    {
+        if (!await AiPage.PrepareAnalysisAsync(report))
+            return;
+        LaunchStatusDialog.CloseCommand.Execute(null);
+        CurrentPage = NavigationCatalog.AiPage;
+        UpdateSecondaryItems();
+        UpdateNavigationSelection();
+        await AiPage.SendCommand.ExecuteAsync(null);
+    }
+
     private Task OpenGameSettingsForInstanceAsync(GameInstance? instance)
     {
         GameSettingsPage.ShowInstanceDetails(instance);

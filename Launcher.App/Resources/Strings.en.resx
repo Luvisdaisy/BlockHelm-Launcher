@@ -777,7 +777,7 @@
   <data name="Ai_SuggestMods" xml:space="preserve"><value>Create an instance with performance and quality-of-life mods</value></data>
   <data name="Ai_SuggestMemory" xml:space="preserve"><value>How much memory should I give a modpack?</value></data>
   <data name="Ai_SuggestWorld" xml:space="preserve"><value>How do I back up a world before updating?</value></data>
-  <data name="Ai_Scope" xml:space="preserve"><value>Review the plan before approving changes. On cancellation or failure, Blocker tries to remove only the newly created instance.</value></data>
+  <data name="Ai_Scope" xml:space="preserve"><value>Creating, launching and repairing require approval. Commands and automatic repairs are skipped by default. Rollback applies only to new instances before verification.</value></data>
   <data name="Ai_ProcessingSeconds" xml:space="preserve"><value>Working for {0}s</value></data>
   <data name="Ai_CompletedSeconds" xml:space="preserve"><value>Completed in {0}s</value></data>
   <data name="Ai_ExpandProcess" xml:space="preserve"><value>Expand process</value></data>
@@ -826,6 +826,60 @@
   <data name="Ai_ModPreview" xml:space="preserve"><value>{0} · {1} {2} · {3}</value></data>
   <data name="Ai_ByteSize" xml:space="preserve"><value>{0:N0} bytes</value></data>
   <data name="Ai_UnknownSize" xml:space="preserve"><value>Size unknown</value></data>
+  <data name="Ai_AllowOnce" xml:space="preserve"><value>Allow once</value></data>
+  <data name="Ai_RecommendMods" xml:space="preserve"><value>Look up recommended mods</value></data>
+  <data name="Ai_InspectLaunch" xml:space="preserve"><value>Check launch settings</value></data>
+  <data name="Ai_AuthorizeOption" xml:space="preserve"><value>Allow an action for the next launch</value></data>
+  <data name="Ai_LaunchInstance" xml:space="preserve"><value>Launch with the selected account</value></data>
+  <data name="Ai_Diagnostics" xml:space="preserve"><value>Check launch status and redacted diagnostics</value></data>
+  <data name="Ai_PreCommand" xml:space="preserve"><value>Run the pre-launch command</value></data>
+  <data name="Ai_PostCommand" xml:space="preserve"><value>Run the command on game exit</value></data>
+  <data name="Ai_AutoRepair" xml:space="preserve"><value>Automatically repair game files before launch</value></data>
+  <data name="Ai_CommandWarning" xml:space="preserve"><value>Check the command in global or instance launch settings. It runs with your system privileges. Approve only if trusted.</value></data>
+  <data name="Ai_LaunchHint" xml:space="preserve"><value>Launch once. Unlisted commands and repairs are skipped. Java will not be installed automatically.</value></data>
+  <data name="Ai_FileRepair" xml:space="preserve"><value>Repair game files</value></data>
+  <data name="Ai_FileCount" xml:space="preserve"><value>Found {0} repairable files</value></data>
+  <data name="Ai_JavaInstall" xml:space="preserve"><value>Install the official Java runtime</value></data>
+  <data name="Ai_MissingMod" xml:space="preserve"><value>Install a missing mod dependency</value></data>
+  <data name="Ai_RepairHint" xml:space="preserve"><value>Only the listed repair is allowed. It may download files or update shared libraries. The game will not restart automatically. Written files may remain.</value></data>
+  <data name="Ai_AnalyzePrompt" xml:space="preserve"><value>Analyze this failure, explain the changes and their impact, then request approval to repair and test the game.</value></data>
+  <data name="Ai_ReadOnlyFailure" xml:space="preserve"><value>Failure linked. The first repair requires approval.</value></data>
+  <data name="Ai_AnalysisPrivacy" xml:space="preserve"><value>Send instance details, redacted diagnostics and log excerpts to the current AI provider.</value></data>
+  <data name="Ai_RepairRounds" xml:space="preserve"><value>Maximum repair attempts</value></data>
+  <data name="Ai_RepairWait" xml:space="preserve"><value>Startup wait (seconds)</value></data>
+  <data name="Ai_RepairTimeout" xml:space="preserve"><value>Startup timeout (seconds)</value></data>
+  <data name="Ai_RepairRange" xml:space="preserve"><value>Enter 1–20 attempts and a timeout of 1–1800 seconds. Wait time must be a whole number from zero up to, but below, the timeout.</value></data>
+  <data name="Ai_DisableMod" xml:space="preserve"><value>Disable mod</value></data>
+  <data name="Ai_RemoveMod" xml:space="preserve"><value>Remove mod and keep backup</value></data>
+  <data name="Ai_AllowRepair" xml:space="preserve"><value>Allow automatic repairs</value></data>
+  <data name="Ai_CycleHint" xml:space="preserve"><value>Approve the change above and launch the game to test it. Up to {0} attempts may automatically add, remove, disable or update mods, download dependencies and adjust memory or Java for this instance. Stop at any time. Completed changes remain.</value></data>
+  <data name="Ai_RepairVerifying" xml:space="preserve"><value>Testing startup ({0}/{1})</value></data>
+  <data name="Ai_RepairRejected" xml:space="preserve"><value>Repair declined. No changes were made and the game was not launched.</value></data>
+  <data name="Ai_RepairReady" xml:space="preserve"><value>The game started successfully.</value></data>
+  <data name="Ai_RepairLimit" xml:space="preserve"><value>Startup verification still failed after {0} attempts. Manual review is required.</value></data>
+  <data name="Ai_RepairStopped" xml:space="preserve"><value>Automatic repair stopped. The issue remains unverified.</value></data>
+  <data name="Ai_RepairLine" xml:space="preserve"><value>Attempt {0} · Error: {1}. Action: {2}. Result: {3}</value></data>
+  <data name="Ai_RepairAdvice" xml:space="preserve"><value>Check the last failure against mod dependencies and Java requirements. Restore prior settings or rename .removed backups in mods if needed. Review the exported report for private data before sharing it with a maintainer.</value></data>
+  <data name="Ai_RepairTimedOut" xml:space="preserve"><value>Timed out before game readiness</value></data>
+  <data name="Ai_RepairExited" xml:space="preserve"><value>Game exited during verification</value></data>
+  <data name="Ai_RepairFailed" xml:space="preserve"><value>Change applied, startup failed</value></data>
+  <data name="Ai_ChangeFailed" xml:space="preserve"><value>Change incomplete. Check the instance.</value></data>
+  <data name="Ai_VerificationStopped" xml:space="preserve"><value>Change applied, verification interrupted</value></data>
+  <data name="Ai_AnalyzeFailureButton" xml:space="preserve"><value>Analyze with AI</value></data>
+  <data name="Ai_LinkLabel" xml:space="preserve"><value>Linked instance</value></data>
+  <data name="Ai_Unlink" xml:space="preserve"><value>Unlink</value></data>
+  <data name="Ai_LinkSummary" xml:space="preserve"><value>Minecraft {0} · {1} {2} · Memory {3} · Java {4}</value></data>
+  <data name="Ai_LinkBusy" xml:space="preserve"><value>Finish the current AI operation before switching instances.</value></data>
+  <data name="Ai_LinkFailed" xml:space="preserve"><value>Could not link this instance. Refresh the instance list and retry.</value></data>
+  <data name="Ai_InspectInstance" xml:space="preserve"><value>Check instance settings and resources</value></data>
+  <data name="Ai_AnalyzeText" xml:space="preserve"><value>Analyze pasted errors</value></data>
+  <data name="Ai_SetMemory" xml:space="preserve"><value>Set instance memory</value></data>
+  <data name="Ai_SetJava" xml:space="preserve"><value>Select Java for this instance</value></data>
+  <data name="Ai_CheckUpdates" xml:space="preserve"><value>Check mod updates</value></data>
+  <data name="Ai_UpdateMod" xml:space="preserve"><value>Update mod</value></data>
+  <data name="Ai_UpdateHint" xml:space="preserve"><value>Only this mod will be updated. Its original file will be backed up. Previous updates will remain.</value></data>
+  <data name="Ai_SettingHint" xml:space="preserve"><value>Change this instance only. Global settings stay unchanged.</value></data>
+  <data name="Ai_SwitchLaunchMode" xml:space="preserve"><value>Switch to instance-specific launch settings. Other launch options retain their current values and will stop following global settings.</value></data>
   <data name="Ai_ApprovalHint" xml:space="preserve"><value>Approve this build only, including listed mods and required dependencies. Stopping or failing before verification rolls back the new instance.</value></data>
   <data name="Ai_NoPlannedMods" xml:space="preserve"><value>No additional mods</value></data>
   <data name="Ai_ApiDisabled" xml:space="preserve"><value>excluded</value></data>

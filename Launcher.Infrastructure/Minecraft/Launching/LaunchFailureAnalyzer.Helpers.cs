@@ -192,6 +192,7 @@ private static IReadOnlyList<string> ExtractSuggestionLines(string text)
         string ModName,
         string ModVersion,
         string DependencyName,
+        string DependencyId,
         string RequiredVersion,
         string CurrentVersion) GetDetailKey(LaunchFailureDetail detail) =>
         (
@@ -199,6 +200,7 @@ private static IReadOnlyList<string> ExtractSuggestionLines(string text)
             NormalizeDetailKeyValue(detail.ModName),
             NormalizeDetailKeyValue(detail.ModVersion),
             NormalizeDetailKeyValue(detail.DependencyName),
+            NormalizeDetailKeyValue(detail.DependencyId),
             NormalizeDetailKeyValue(detail.RequiredVersion),
             NormalizeDetailKeyValue(detail.CurrentVersion));
 

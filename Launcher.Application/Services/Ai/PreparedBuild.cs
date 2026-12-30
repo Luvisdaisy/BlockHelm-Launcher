@@ -17,7 +17,7 @@ internal sealed record PreparedBuild(InstancePlan Snapshot, ImmutableDictionary<
 {
     private const string Scope = "new_instance_with_required_dependencies";
 
-    private static string Digest<T>(T value) =>
+    internal static string Digest<T>(T value) =>
         Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value, AgentPrompt.Json)));
 
     private static PlannedMod Describe(ModChoice c) => new(c.Project.ProjectId, c.Version.VersionId,

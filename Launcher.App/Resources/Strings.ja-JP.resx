@@ -777,7 +777,7 @@
   <data name="Ai_SuggestMods" xml:space="preserve"><value>軽量化・便利系 Mod を含むインスタンスを作成して</value></data>
   <data name="Ai_SuggestMemory" xml:space="preserve"><value>モッドパックのメモリ割り当てはどれくらい？</value></data>
   <data name="Ai_SuggestWorld" xml:space="preserve"><value>更新前にワールドをバックアップするには？</value></data>
-  <data name="Ai_Scope" xml:space="preserve"><value>プランの表示後、作成と導入の許可を求めます。中止・失敗時は今回作成したインスタンスのみ削除を試みます。</value></data>
+  <data name="Ai_Scope" xml:space="preserve"><value>作成、起動、修復には承認が必要です。コマンドと自動修復は既定でスキップします。検証前の失敗やキャンセル時のロールバックは新規インスタンスのみが対象です。</value></data>
   <data name="Ai_ProcessingSeconds" xml:space="preserve"><value>処理中 {0}秒</value></data>
   <data name="Ai_CompletedSeconds" xml:space="preserve"><value>完了 {0}秒</value></data>
   <data name="Ai_ExpandProcess" xml:space="preserve"><value>処理の詳細を開く</value></data>
@@ -826,6 +826,60 @@
   <data name="Ai_ModPreview" xml:space="preserve"><value>{0} · {1} {2} · {3}</value></data>
   <data name="Ai_ByteSize" xml:space="preserve"><value>{0:N0} バイト</value></data>
   <data name="Ai_UnknownSize" xml:space="preserve"><value>サイズ不明</value></data>
+  <data name="Ai_AllowOnce" xml:space="preserve"><value>今回のみ許可</value></data>
+  <data name="Ai_RecommendMods" xml:space="preserve"><value>おすすめの Mod を確認</value></data>
+  <data name="Ai_InspectLaunch" xml:space="preserve"><value>起動設定を確認</value></data>
+  <data name="Ai_AuthorizeOption" xml:space="preserve"><value>次の起動時の操作を許可</value></data>
+  <data name="Ai_LaunchInstance" xml:space="preserve"><value>選択中のアカウントで起動</value></data>
+  <data name="Ai_Diagnostics" xml:space="preserve"><value>起動状況と機密情報を除いた診断を確認</value></data>
+  <data name="Ai_PreCommand" xml:space="preserve"><value>起動前のコマンドを実行</value></data>
+  <data name="Ai_PostCommand" xml:space="preserve"><value>ゲーム終了時にコマンドを実行</value></data>
+  <data name="Ai_AutoRepair" xml:space="preserve"><value>起動前にゲームファイルを自動修復</value></data>
+  <data name="Ai_CommandWarning" xml:space="preserve"><value>全体またはインスタンスの起動設定でコマンドを確認してください。ユーザー権限で実行されるため、安全な場合のみ許可してください。</value></data>
+  <data name="Ai_LaunchHint" xml:space="preserve"><value>今回のみ起動します。記載のないコマンドや修復はスキップし、Java を自動インストールしません。</value></data>
+  <data name="Ai_FileRepair" xml:space="preserve"><value>ゲームファイルを修復</value></data>
+  <data name="Ai_FileCount" xml:space="preserve"><value>修復可能なファイルが {0} 個あります</value></data>
+  <data name="Ai_JavaInstall" xml:space="preserve"><value>公式の Java ランタイムをインストール</value></data>
+  <data name="Ai_MissingMod" xml:space="preserve"><value>不足している依存 Mod をインストール</value></data>
+  <data name="Ai_RepairHint" xml:space="preserve"><value>表示された修復のみ許可します。ダウンロードや共有ライブラリの更新を伴う場合があります。自動再起動はしません。書き込み済みのファイルは残ることがあります。</value></data>
+  <data name="Ai_AnalyzePrompt" xml:space="preserve"><value>このエラーを分析し、変更内容と影響を説明してください。承認後に自動修復と起動確認を行ってください。</value></data>
+  <data name="Ai_ReadOnlyFailure" xml:space="preserve"><value>エラーを関連付けました。最初の修復には承認が必要です。</value></data>
+  <data name="Ai_AnalysisPrivacy" xml:space="preserve"><value>インスタンス情報と機密情報を除いた診断・ログの抜粋を現在の AI サービスに送信します。</value></data>
+  <data name="Ai_RepairRounds" xml:space="preserve"><value>自動修復の最大回数</value></data>
+  <data name="Ai_RepairWait" xml:space="preserve"><value>起動後の待機時間（秒）</value></data>
+  <data name="Ai_RepairTimeout" xml:space="preserve"><value>起動のタイムアウト（秒）</value></data>
+  <data name="Ai_RepairRange" xml:space="preserve"><value>回数は 1～20、タイムアウトは 1～1800 秒、待機時間は 0 以上かつタイムアウト未満の整数にしてください。</value></data>
+  <data name="Ai_DisableMod" xml:space="preserve"><value>Mod を無効化</value></data>
+  <data name="Ai_RemoveMod" xml:space="preserve"><value>バックアップして Mod を削除</value></data>
+  <data name="Ai_AllowRepair" xml:space="preserve"><value>今回の自動修復を許可</value></data>
+  <data name="Ai_CycleHint" xml:space="preserve"><value>上記の変更と起動確認を許可します。最大 {0} 回、このインスタンスの Mod の追加・削除・無効化・更新、依存関係の取得、メモリや Java の設定変更を自動で行います。いつでも停止できます。適用済みの変更は残ります。</value></data>
+  <data name="Ai_RepairVerifying" xml:space="preserve"><value>起動確認中（{0}/{1}）</value></data>
+  <data name="Ai_RepairRejected" xml:space="preserve"><value>修復を拒否しました。変更も起動も行っていません。</value></data>
+  <data name="Ai_RepairReady" xml:space="preserve"><value>ゲームの起動を確認しました。</value></data>
+  <data name="Ai_RepairLimit" xml:space="preserve"><value>{0} 回の修復後も起動を確認できませんでした。手動で確認してください。</value></data>
+  <data name="Ai_RepairStopped" xml:space="preserve"><value>自動修復を停止しました。解決は未確認です。</value></data>
+  <data name="Ai_RepairLine" xml:space="preserve"><value>{0} 回目 · エラー：{1}。操作：{2}。結果：{3}</value></data>
+  <data name="Ai_RepairAdvice" xml:space="preserve"><value>最後のエラーに関係する Mod、依存関係、Java の要件を確認してください。必要に応じて設定を戻すか、mods 内の .removed を元のファイル名に戻してください。診断レポートは個人情報を確認してから管理者に渡してください。</value></data>
+  <data name="Ai_RepairTimedOut" xml:space="preserve"><value>起動確認がタイムアウト</value></data>
+  <data name="Ai_RepairExited" xml:space="preserve"><value>確認中にゲームが終了</value></data>
+  <data name="Ai_RepairFailed" xml:space="preserve"><value>変更を適用しましたが起動に失敗</value></data>
+  <data name="Ai_ChangeFailed" xml:space="preserve"><value>変更が完了しませんでした。状態を確認してください</value></data>
+  <data name="Ai_VerificationStopped" xml:space="preserve"><value>変更を適用後に確認が中断</value></data>
+  <data name="Ai_AnalyzeFailureButton" xml:space="preserve"><value>AI で分析</value></data>
+  <data name="Ai_LinkLabel" xml:space="preserve"><value>連携インスタンス</value></data>
+  <data name="Ai_Unlink" xml:space="preserve"><value>連携解除</value></data>
+  <data name="Ai_LinkSummary" xml:space="preserve"><value>Minecraft {0} · {1} {2} · メモリ {3} · Java {4}</value></data>
+  <data name="Ai_LinkBusy" xml:space="preserve"><value>現在の AI 操作が終了してからインスタンスを切り替えてください。</value></data>
+  <data name="Ai_LinkFailed" xml:space="preserve"><value>インスタンスを連携できません。一覧を更新して再試行してください。</value></data>
+  <data name="Ai_InspectInstance" xml:space="preserve"><value>インスタンス設定とリソースを確認</value></data>
+  <data name="Ai_AnalyzeText" xml:space="preserve"><value>貼り付けたエラーを分析</value></data>
+  <data name="Ai_SetMemory" xml:space="preserve"><value>メモリ設定を変更</value></data>
+  <data name="Ai_SetJava" xml:space="preserve"><value>Java を選択</value></data>
+  <data name="Ai_CheckUpdates" xml:space="preserve"><value>Mod の更新を確認</value></data>
+  <data name="Ai_UpdateMod" xml:space="preserve"><value>Mod を更新</value></data>
+  <data name="Ai_UpdateHint" xml:space="preserve"><value>表示された Mod のみ更新し、元ファイルをバックアップします。以前の更新は保持されます。</value></data>
+  <data name="Ai_SettingHint" xml:space="preserve"><value>このインスタンスのみ変更します。全体設定は変更しません。</value></data>
+  <data name="Ai_SwitchLaunchMode" xml:space="preserve"><value>個別の起動設定に切り替えます。他の起動設定は現在の値を維持し、今後は全体設定に追従しません。</value></data>
   <data name="Ai_ApprovalHint" xml:space="preserve"><value>今回の構築に限り、一覧の Mod と必須の依存関係のインストールを許可します。検証完了前に中止または失敗した場合、新規インスタンスをロールバックします。</value></data>
   <data name="Ai_NoPlannedMods" xml:space="preserve"><value>追加の Mod なし</value></data>
   <data name="Ai_ApiDisabled" xml:space="preserve"><value>インストールしない</value></data>

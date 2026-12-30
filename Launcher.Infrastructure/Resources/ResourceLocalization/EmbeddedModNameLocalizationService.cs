@@ -71,6 +71,9 @@ public sealed class EmbeddedModNameLocalizationService : IModNameLocalizationSer
             : null;
     }
 
+    public string? FindUniqueModrinthSlug(string modId) =>
+        indexes.Value.ModrinthSlugsByModId.GetValueOrDefault(modId);
+
     public string? FindSearchTerm(ResourceProjectSource source, string query)
     {
         if (!LauncherLanguages.IsChineseCulture(CultureInfo.CurrentUICulture))
@@ -143,6 +146,7 @@ public sealed class EmbeddedModNameLocalizationService : IModNameLocalizationSer
         var modrinthMcmodIds = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var curseForgeMcmodIds = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var searchEntries = new List<SearchEntry>();
+        var modrinthSlugs = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         var invalidLineCount = 0;
 
         try
@@ -177,6 +181,14 @@ public sealed class EmbeddedModNameLocalizationService : IModNameLocalizationSer
                 if (record is null)
                     continue;
 
+                foreach (var id in record.ModIds ?? [])
+                {
+                    if (string.IsNullOrWhiteSpace(id))
+                        continue;
+                    var slug = record.ModrinthSlugs is [var only] ? only : null;
+                    modrinthSlugs[id] = modrinthSlugs.TryGetValue(id, out var old) && old != slug ? null : slug;
+                }
+
                 if (record.McmodId > 0)
                 {
                     AddPreferredRecord(modrinthMcmodIds, modrinthTitles,
@@ -201,7 +213,7 @@ public sealed class EmbeddedModNameLocalizationService : IModNameLocalizationSer
                 curseForgeTitles,
                 modrinthMcmodIds,
                 curseForgeMcmodIds,
-                searchEntries);
+                modrinthSlugs, searchEntries);
             if (invalidLineCount > 0)
             {
                 logger.LogWarning(
@@ -331,6 +343,7 @@ public sealed class EmbeddedModNameLocalizationService : IModNameLocalizationSer
         IReadOnlyDictionary<string, string> CurseForgeTitlesBySlug,
         IReadOnlyDictionary<string, int> ModrinthMcmodIdsBySlug,
         IReadOnlyDictionary<string, int> CurseForgeMcmodIdsBySlug,
+        IReadOnlyDictionary<string, string?> ModrinthSlugsByModId,
         IReadOnlyList<SearchEntry> SearchEntries)
     {
         public static LocalizationIndexes Empty { get; } = new(
@@ -338,7 +351,7 @@ public sealed class EmbeddedModNameLocalizationService : IModNameLocalizationSer
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
             new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase),
             new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase),
-            []);
+            new Dictionary<string, string?>(), []);
     }
 
     private sealed record SearchEntry(string NormalizedChineseName, string? ModrinthTerm, string? CurseForgeTerm);

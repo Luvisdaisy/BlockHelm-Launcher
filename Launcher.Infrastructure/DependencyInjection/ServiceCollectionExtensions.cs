@@ -20,6 +20,7 @@
 using Launcher.Application.Accounts;
 using Launcher.Application.Repositories;
 using Launcher.Application.Services;
+using Launcher.Application.Services.Ai;
 using Launcher.Domain.Models;
 using Launcher.Infrastructure.Accounts;
 using Launcher.Infrastructure.Accounts.ThirdParty;
@@ -110,6 +111,7 @@ public static class ServiceCollectionExtensions
             serviceProvider.GetServices<ILoaderFileManifestContributor>()));
         services.TryAddSingleton<InstanceActivityCoordinator>();
         services.AddSingleton<LaunchService>();
+        services.AddSingleton<ILaunchErrorTextAnalyzer, LaunchErrorTextAnalyzer>();
         services.AddSingleton<ILaunchService>(provider => new CoordinatedLaunchService(
             provider.GetRequiredService<LaunchService>(),
             provider.GetRequiredService<InstanceActivityCoordinator>(),
@@ -124,6 +126,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IJavaRuntimeSelectionService, JavaRuntimeSelectionService>();
         services.AddSingleton<CmlLibJavaRuntimeProvisioningService>();
         services.AddSingleton<IJavaRuntimeProvisioningService>(serviceProvider =>
+            serviceProvider.GetRequiredService<CmlLibJavaRuntimeProvisioningService>());
+        services.AddSingleton<IVerifiedJavaRuntimeProvisioner>(serviceProvider =>
             serviceProvider.GetRequiredService<CmlLibJavaRuntimeProvisioningService>());
         services.AddSingleton<ILoaderInstallerJavaRuntimeProvisioner>(serviceProvider =>
             serviceProvider.GetRequiredService<CmlLibJavaRuntimeProvisioningService>());

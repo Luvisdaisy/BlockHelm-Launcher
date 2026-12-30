@@ -14,7 +14,8 @@ public sealed record LaunchFailureDetail(
     string? RequiredVersion = null,
     string? CurrentVersion = null,
     string? OriginalReason = null,
-    string? OriginalSuggestion = null);
+    string? OriginalSuggestion = null,
+    string? DependencyId = null);
 
 public enum LaunchFailureDetailKind
 {

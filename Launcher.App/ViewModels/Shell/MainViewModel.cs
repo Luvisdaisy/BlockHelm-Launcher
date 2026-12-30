@@ -29,6 +29,7 @@ using Launcher.App.ViewModels.Multiplayer;
 using Launcher.App.ViewModels.Resources;
 using Launcher.App.ViewModels.Settings;
 using Launcher.Application.Services;
+using Launcher.Application.Services.Ai;
 using Launcher.Domain.Models;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -115,7 +116,8 @@ public sealed partial class MainViewModel : ObservableObject
         MinecraftDirectoryStartupRecoveryDialogViewModel minecraftDirectoryStartupRecoveryDialog,
         TerracottaAgreementDialogViewModel terracottaAgreementDialog,
         LauncherBackgroundViewModel launcherBackground,
-        ILogger<MainViewModel>? logger = null)
+        ILogger<MainViewModel>? logger = null,
+        AgentLaunchTracker? aiLaunches = null)
     {
         this.settingsService = settingsService;
         this.sessionCoordinator = sessionCoordinator;
@@ -137,6 +139,7 @@ public sealed partial class MainViewModel : ObservableObject
         };
         GameManagement = gameManagement;
         LaunchStatusDialog = launchStatusDialog;
+        LaunchStatusDialog.AnalyzeRequested += AnalyzeFailureAsync;
         UserAgreementDialog = userAgreementDialog;
         MinecraftDirectoryStartupRecoveryDialog = minecraftDirectoryStartupRecoveryDialog;
         TerracottaAgreementDialog = terracottaAgreementDialog;
@@ -152,6 +155,8 @@ public sealed partial class MainViewModel : ObservableObject
         sessionCoordinator.ProgressChanged += progress => ProgressPercent = progress;
         HomePage.JavaRequirementNotMet += HomePage_JavaRequirementNotMet;
         HomePage.LaunchFailureReported += HomePage_LaunchFailureReported;
+        if (aiLaunches is not null)
+            aiLaunches.RuntimeFailure += HomePage_LaunchFailureReported;
         HomePage.LaunchActivityChanged += HomePage_LaunchActivityChanged;
         GameSettingsPage.LocalImportRequested += GameSettingsPage_LocalImportRequested;
         GameSettingsPage.ResourceProjectDetailsRequested += GameSettingsPage_ResourceProjectDetailsRequested;

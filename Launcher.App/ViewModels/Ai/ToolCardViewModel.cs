@@ -9,6 +9,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Launcher.App.Resources;
 using Launcher.App.Utilities;
+using Launcher.Domain.Models;
 using Launcher.Domain.Models.Ai;
 
 namespace Launcher.App.ViewModels.Ai;
@@ -73,7 +74,7 @@ public sealed partial class ToolCardViewModel(ToolExecution tool, Guid messageId
     Func<Guid, ApprovalDecision, bool>? decide) : ObservableObject
 {
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Stage), nameof(Summary), nameof(NeedsApproval))]
+    [NotifyPropertyChangedFor(nameof(Stage), nameof(Summary), nameof(NeedsApproval), nameof(ApprovalHint), nameof(AllowLabel))]
     private ToolExecution execution = tool;
 
     internal bool IsActive => Execution.Stage is not (ToolStage.Completed or ToolStage.Failed
@@ -86,6 +87,23 @@ public sealed partial class ToolCardViewModel(ToolExecution tool, Guid messageId
         "list_minecraft_versions" => Strings.Ai_ListMinecraftVersions,
         "get_loader_versions" => Strings.Ai_ReadLoaderVersions,
         "list_instances" => Strings.Ai_ReadInstances,
+        "get_mod_recommendations" => Strings.Ai_RecommendMods,
+        "inspect_launch" => Strings.Ai_InspectLaunch,
+        "inspect_instance" => Strings.Ai_InspectInstance,
+        "analyze_error_text" => Strings.Ai_AnalyzeText,
+        "set_instance_memory" => Strings.Ai_SetMemory,
+        "set_instance_java" => Strings.Ai_SetJava,
+        "check_mod_updates" => Strings.Ai_CheckUpdates,
+        "update_mod" => Strings.Ai_UpdateMod,
+        "disable_mod" => Strings.Ai_DisableMod,
+        "remove_mod" => Strings.Ai_RemoveMod,
+        "add_repair_mod" => Strings.Ai_InstallMod,
+        "authorize_launch_option" => Strings.Ai_AuthorizeOption,
+        "launch_instance" => Strings.Ai_LaunchInstance,
+        "read_launch_diagnostics" => Strings.Ai_Diagnostics,
+        "repair_game_files" => Strings.Ai_FileRepair,
+        "install_required_java" => Strings.Ai_JavaInstall,
+        "install_missing_mod" => Strings.Ai_MissingMod,
         "search_mods" => Strings.Ai_SearchMods,
         "get_mod_versions" => Strings.Ai_ReadModVersions,
         "get_instance_mods" => Strings.Ai_ReadMods,
@@ -93,6 +111,22 @@ public sealed partial class ToolCardViewModel(ToolExecution tool, Guid messageId
         "create_instance" => Strings.Ai_CreateInstance,
         "install_mod" => Strings.Ai_InstallMod,
         _ => Strings.Ai_UnknownTool
+    };
+
+    public string AllowLabel => Execution.RepairLimit is not null ? Strings.Ai_AllowRepair : Execution.Name == "create_instance" ? Strings.Ai_AllowBuild : Strings.Ai_AllowOnce;
+
+    public string ApprovalHint => Execution.RepairLimit is { } limit
+        ? string.Format(Strings.Ai_CycleHint, limit) +
+            (Execution.Preview?.SwitchesLaunchMode == true ? Environment.NewLine + Strings.Ai_SwitchLaunchMode : "")
+        : Execution.Name switch
+    {
+        "create_instance" => Strings.Ai_ApprovalHint,
+        "launch_instance" => Strings.Ai_LaunchHint,
+        "update_mod" => Strings.Ai_UpdateHint,
+        "set_instance_memory" when Execution.Preview?.SwitchesLaunchMode == true => Strings.Ai_SwitchLaunchMode,
+        "set_instance_memory" or "set_instance_java" => Strings.Ai_SettingHint,
+        "authorize_launch_option" when Execution.Preview?.LaunchOptions != LaunchExtras.AutoRepair => Strings.Ai_CommandWarning,
+        _ => Strings.Ai_RepairHint
     };
 
     public string Stage => Execution.Stage == ToolStage.Installing && Execution.Percent is { } percent
@@ -104,6 +138,8 @@ public sealed partial class ToolCardViewModel(ToolExecution tool, Guid messageId
         ToolStage.Approval => Strings.Ai_Approval,
         ToolStage.Installing => Strings.Ai_Installing,
         ToolStage.Dependencies => Strings.Ai_Dependencies,
+        ToolStage.Verifying when Execution.RepairRound is { } round =>
+            string.Format(Strings.Ai_RepairVerifying, round, Execution.RepairLimit),
         ToolStage.Verifying => Strings.Ai_Verifying,
         ToolStage.Completed => Strings.Ai_Completed,
         ToolStage.Failed => Strings.Ai_Failed,
