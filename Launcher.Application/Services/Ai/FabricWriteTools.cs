@@ -35,7 +35,7 @@ public sealed class CreateInstanceTool(IGameInstanceService instances, ISettings
     : AgentTool("create_instance",
         "After list_instances, request approval for a NEW instance. Pass planId alone to resume a draft, or " +
         "targetId + instanceName + versionIds from get_mod_versions. Exclude Minecraft, loader and bundled API. " +
-        "Show the name, planLine, mods, versions and omissions with this call. One approval covers only this build. " +
+        "Show the name, planLine, mods, versions and omissions with this call. One approval covers only this build. The launcher installs and verifies it automatically. " +
         "Preflight failures are not rejection. Follow details.recovery. Never change pins to bypass conflicts.",
         true, Text("planId", optional: true), Text("targetId", optional: true),
         Text("instanceName", optional: true), VersionIds(optional: true))

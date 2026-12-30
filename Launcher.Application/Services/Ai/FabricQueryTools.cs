@@ -89,12 +89,19 @@ public sealed class ListInstancesTool(IGameInstanceService instances, ISettingsS
 }
 
 public sealed class SearchModsTool(IResourceCatalogService catalog)
-    : AgentTool("search_mods", "Search Modrinth for one mod by English title on the active Minecraft and loader target. " +
-        "Check title, description and downloads. Skip unavailable projects, avoid unrelated add-ons.",
-        false, Text("query"))
+    : AgentTool("search_mods", "Search Modrinth by English title on the active Minecraft and loader target. " +
+        "Specify query or queries (up to 5 distinct titles). Check title, description and downloads. " +
+        "Skip unavailable projects, avoid unrelated add-ons. Batch results reference indices in projects.",
+        false, Text("query", optional: true), new ToolField("queries", new
+        {
+            type = "array", items = new { type = "string", minLength = 1, maxLength = 128 },
+            minItems = 1, maxItems = 5, uniqueItems = true
+        }, Optional: true))
 {
-    public override ToolPreview Preview(JsonElement args, AgentToolContext context) =>
-        new(string.Empty, Mod: Field(args, "query"));
+    public override ToolPreview? Preview(JsonElement args, AgentToolContext context) =>
+        args.TryGetProperty("query", out var query) ? new(string.Empty, Mod: query.GetString()) :
+        args.TryGetProperty("queries", out var queries) && queries.ValueKind == JsonValueKind.Array
+            ? new(string.Empty, Mod: string.Join(", ", queries.EnumerateArray().Select(q => q.GetString()))) : null;
 
     public override async Task<ToolResult> ExecuteAsync(JsonElement args, AgentToolContext context,
         IProgress<ToolProgress> progress, CancellationToken cancellationToken)
@@ -102,9 +109,16 @@ public sealed class SearchModsTool(IResourceCatalogService catalog)
         var target = Target(context);
         if (target.LoaderKind == LoaderKind.Vanilla)
             throw new ToolException("vanilla_has_no_mods");
+        var single = args.TryGetProperty("query", out var query);
+        var batch = args.TryGetProperty("queries", out var queries);
+        if (single == batch)
+            throw new ToolException("specify_one_search_query");
+        if (batch)
+            return await SearchBatchAsync(queries, target, context, cancellationToken);
+
         var result = await catalog.SearchModsAsync(new ResourceCatalogSearchRequest
         {
-            Query = Field(args, "query"), Source = ResourceProjectSource.Modrinth,
+            Query = query.GetString()!, Source = ResourceProjectSource.Modrinth,
             MinecraftVersion = target.Minecraft, Loader = target.LoaderKind, PageSize = 5
         }, cancellationToken);
         if (result.IsModrinthUnavailable)
@@ -124,6 +138,84 @@ public sealed class SearchModsTool(IResourceCatalogService catalog)
                 p.ProjectId, p.Slug, p.Title, description = AgentPrompt.Limit(p.Description, 150), p.Downloads
             })
         });
+    }
+
+    private async Task<ToolResult> SearchBatchAsync(JsonElement queries, ResolvedTarget target,
+        AgentToolContext context, CancellationToken ct)
+    {
+        if (queries.ValueKind != JsonValueKind.Array || queries.GetArrayLength() is < 1 or > 5)
+            throw new ToolException("invalid_arguments");
+        var names = queries.EnumerateArray().Select(q => q.ValueKind == JsonValueKind.String ? q.GetString() : null).ToArray();
+        if (names.Any(q => q is not { Length: > 0 and <= 128 } || string.IsNullOrWhiteSpace(q) || q.Any(char.IsControl)) ||
+            names.Distinct(StringComparer.OrdinalIgnoreCase).Count() != names.Length)
+            throw new ToolException("invalid_arguments");
+
+        // Collect results before changing discovery state. Cancellation or a failed search leaves it untouched.
+        var found = new List<ResourceProject[]>();
+        foreach (var name in names)
+        {
+            ct.ThrowIfCancellationRequested();
+            var result = await catalog.SearchModsAsync(new ResourceCatalogSearchRequest
+            {
+                Query = name!, Source = ResourceProjectSource.Modrinth,
+                MinecraftVersion = target.Minecraft, Loader = target.LoaderKind, PageSize = 5
+            }, ct);
+            if (result.IsModrinthUnavailable)
+                throw new ToolException("modrinth_unavailable");
+            found.Add(result.Projects.Where(p => p.Source == ResourceProjectSource.Modrinth &&
+                p.Kind == ResourceProjectKind.Mod && p.ProjectId.Length is > 0 and <= 128 &&
+                !p.ProjectId.Any(char.IsControl)).DistinctBy(p => p.ProjectId).Take(2).ToArray());
+        }
+
+        // Interleave queries so that the first result of each query survives the output budget.
+        var projects = new List<ResourceProject>();
+        var indices = found.Select(_ => new List<int>()).ToArray();
+        for (var rank = 0; rank < 2; rank++)
+        for (var i = 0; i < found.Count; i++)
+        {
+            if (found[i].Length <= rank)
+                continue;
+            var project = found[i][rank];
+            var index = projects.FindIndex(p => p.ProjectId == project.ProjectId);
+            if (index < 0)
+            {
+                index = projects.Count;
+                projects.Add(project);
+            }
+            indices[i].Add(index);
+        }
+
+        ToolResult Describe(bool compact) => ToolResult.Success(new
+        {
+            queries = names.Select((name, i) => new
+            {
+                query = compact ? null : name,
+                queryIndex = i,
+                projectIndices = indices[i].Where(index => index < projects.Count).ToArray()
+            }),
+            projects = projects.Select(p => new
+            {
+                p.ProjectId, slug = compact ? null : AgentPrompt.Limit(p.Slug, 64),
+                title = AgentPrompt.Limit(p.Title, 64),
+                description = compact ? null : AgentPrompt.Limit(p.Description, 100), p.Downloads
+            })
+        });
+
+        var output = Describe(false);
+        if (output.Content.Length > AgentPrompt.ToolCharacters)
+            output = Describe(true);
+        while (output.Content.Length > AgentPrompt.ToolCharacters && projects.Count > 0)
+        {
+            projects.RemoveAt(projects.Count - 1);
+            output = Describe(true);
+        }
+        ct.ThrowIfCancellationRequested();
+        foreach (var project in projects)
+        {
+            context.Build.Projects[project.ProjectId] = project;
+            context.Build.Discovery.RestoredProjects.Remove(project.ProjectId);
+        }
+        return output;
     }
 }
 

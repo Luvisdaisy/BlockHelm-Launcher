@@ -68,24 +68,7 @@ internal static class AgentPrompt
                 active[^2].Parts.Count(p => p.Kind == ChatPartKind.ToolCall) == 1)
                 active.RemoveRange(active.Count - 2, 2);
         }
-        if (context.Build.Created is not null)
-        {
-            // Retain the entire approved call group and its results, discard superseded proposals.
-            var active = turns[^1];
-            var creation = active.FindLastIndex(m => m.Role == ChatRole.Tool &&
-                m.Parts.Any(p => p.Tool is { Name: "create_instance", Stage: ToolStage.Completed }));
-            while (creation > 0 && active[creation].Role == ChatRole.Tool)
-                creation--;
-            if (creation > 0)
-            {
-                active[creation] = active[creation] with
-                {
-                    Parts = active[creation].Parts.Where(p => p.Kind == ChatPartKind.ToolCall).ToArray()
-                };
-                active.RemoveRange(1, creation - 1);
-            }
-        }
-        var requests = context.Build.Target is not null && context.Build.Created is null && !context.LaunchState.InLaunchFlow ? context.Build.Discovery.UserRequests : [];
+        var requests = context.Build.Target is not null && !context.LaunchState.InLaunchFlow ? context.Build.Discovery.UserRequests : [];
         var remaining = contextCharacters - requests.Count * 384;
         var selected = new List<ChatMessage>();
         for (var i = turns.Count - 1; i >= 0; i--)

@@ -41,7 +41,19 @@
 - [x] [工具元数据](../../Launcher.Application/Services/Ai/AgentToolMetadata.cs) 覆盖 27 个工具。分类仅供描述，授权继续以宿主策略为准，未知工具不获得额外权限。
 - [x] [AgentTaskLifetime](../../Launcher.Application/Services/Ai/AgentToolContext.cs) 分开记录任务关闭和运行停止。修复验证只能重开任务，不能撤销运行停止。构建核验后仍禁用工具。
 
-**下一步为第二阶段**。先围绕 [FabricWriteTools](../../Launcher.Application/Services/Ai/FabricWriteTools.cs) 和 [FabricQueryTools](../../Launcher.Application/Services/Ai/FabricQueryTools.cs) 提取共用安装与核验操作，保留旧工具适配，再引入宿主工作流。注意当前核验成功后才解除回滚，审批的版本和运行目录需在写入前再次核对。尚未实现自动跨任务写入或断网续装。
+## 第二阶段交接
+
+在第一阶段提交 `2614d497` 上完成。仍注册 27 个工具，沿用旧会话格式、操作卡片和单次审批。
+
+- [x] [批量搜索](../../Launcher.Application/Services/Ai/FabricQueryTools.cs) 保留 `search_mods(query)`，支持互斥的 `queries` 数组，每批 1–5 个不同关键词。按当前游戏和加载器串行查询，每项最多取 2 个候选，去重并用 `projectIndices` 关联。全部成功后才更新候选，结果受 3600 字符预算限制。具体版本仍由 `get_mod_versions` 查询。
+- [x] [方案预检](../../Launcher.Application/Services/Ai/InstancePlanService.cs) 在审批前检查已选模组和 Fabric API 的明确依赖版本冲突。未指定版本、未选依赖与传递依赖仍由安装阶段结合真实实例处理。审批范围沿用新实例及其必要依赖。
+- [x] [BuildInstanceWorkflow](../../Launcher.Application/Services/Ai/BuildInstanceWorkflow.cs) 在创建成功后按审批快照顺序调度安装和最终核验。复用 [安装工具](../../Launcher.Application/Services/Ai/FabricWriteTools.cs)、核验工具和执行器，不重复实现写入逻辑。审批后的安装、核验和最终文件清单均无需再请求模型。
+- [x] 模型在创建同批排队的操作不能接管安装或核验。宿主步骤保留配对调用与结果，调用 ID 使用 `host_` 前缀便于追踪。执行权限来自本次有效授权与执行入口，历史记录和调用 ID 均不能授权。
+- [x] 核验、审计、结果落盘完成后才解除回滚。此前失败或取消会尝试清理本次创建且身份未变的实例。删除失败时保留人工处理提示。最终报告保存失败不会删除已经提交的实例。
+
+**边界**。模型端点离线不影响已批准的宿主步骤。游戏和模组下载仍依赖资源服务。当前没有实现启动器退出后的断点恢复、任意规模依赖图求解或自动跨任务写入。
+
+**下一步为第三阶段**。将工作流报告转为可组合的子任务结果，引入任务协调和按需加载的领域指令。先验证创建、优化、启动三个任务可依次执行，创建授权不能沿用到优化、启动或修复。保留只创建时无需模型再次在线的路径。
 
 ## 验证
 
@@ -56,5 +68,7 @@ git diff --check
 启动器占用默认输出时可追加 `-p:OutputPath=bin/AiPhase1/net8.0-windows/`。保持目录深度与默认构建一致，部分控件测试从程序集目录向上四级定位仓库。
 
 第一阶段验证使用 .NET SDK 10.0.405、已有还原缓存和独立输出目录。构建成功，全量 2060 项通过，其中 AI 筛选 151 项通过，均无跳过。NuGet 漏洞数据源不可达，未提供本机 CurseForge、MCRES BHL 密钥和 Microsoft 客户端 ID。未进行真实模型、在线登录或游戏实机验证。
+
+第二阶段验证使用 `--no-restore -p:OutputPath=bin/AiPhase2/net8.0-windows/`，构建 0 错误，环境警告同第一阶段。全量 2075 项、AI 筛选 166 项均通过，无跳过。测试在批准时模拟模型端点离线，断言请求计数不再增加。另覆盖同批越权、核验时文件消失、取消、实例身份变化、删除失败，以及创建、安装或核验后审计中断。未使用真实模型、真实下载或启动游戏。
 
 回归重点包括同批调用不能越权、拒绝或取消后无额外写入、绑定实例不能切换、审计失败阻断、核验前安全回滚、核验后保留成果、修复限次与脱敏。后续真实模型评测记录成功率、请求次数、耗时、Token、误报和越权写入，覆盖只推荐不安装、同名目标、批量安装、断网和中途停止。

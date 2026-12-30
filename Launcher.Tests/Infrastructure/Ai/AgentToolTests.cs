@@ -36,10 +36,14 @@ public sealed partial class AgentToolTests : TestTempDirectory
     public async Task CompleteWorkflowUsesResolvedVersionsSerialCallsAndDurableDecisions()
     {
         Prepare();
-        script.Call("install_mod", new { instanceName = "Fresh", versionId = "a" });
-        script.Call("install_mod", new { instanceName = "Fresh", versionId = "b" });
-        script.Call("get_instance_mods", new { instanceName = "Fresh" });
-        var saved = await RunAsync(_ => ApprovalDecision.Once);
+        var requestsAtApproval = 0;
+        var saved = await RunAsync(_ =>
+        {
+            requestsAtApproval = script.Requests.Count;
+            script.Offline = true;
+            return ApprovalDecision.Once;
+        });
+        Assert.Equal(requestsAtApproval, script.Requests.Count);
 
         Assert.All(Results, result => Assert.Equal(ToolStage.Completed, result.Stage));
         Assert.Equal(ChatError.None, events.Last().Error);
@@ -61,7 +65,6 @@ public sealed partial class AgentToolTests : TestTempDirectory
             tools.SelectMany(m => m.Parts).Where(p => p.Kind == ChatPartKind.Approval).Select(p => p.Approval));
         Assert.Contains("automatic.jar", tools[^1].Parts[0].Tool!.Result);
         Assert.Contains("\"verified\":true", tools[^1].Parts[0].Tool!.Result);
-        var last = script.Requests.Last();
         Assert.Equal("auto", script.Requests[0].GetProperty("tool_choice").GetString());
         var initialTools = script.Requests[0].GetProperty("tools").EnumerateArray()
             .Select(t => t.GetProperty("function").GetProperty("name").GetString()).ToArray();
@@ -70,20 +73,22 @@ public sealed partial class AgentToolTests : TestTempDirectory
         Assert.Contains("get_loader_versions", initialTools);
         Assert.DoesNotContain("install_mod", initialTools);
         Assert.DoesNotContain("create_instance", initialTools);
-        Assert.False(last.TryGetProperty("tools", out _));
-        var wire = last.GetProperty("messages").EnumerateArray().ToArray();
-        Assert.Equal("system", wire[0].GetProperty("role").GetString());
-        var approved = tools.SkipWhile(m => m.Parts[0].Tool!.Name != "create_instance").ToArray();
-        Assert.DoesNotContain("sk-sensitive", last.GetRawText());
-        for (var i = 0; i < approved.Length; i++)
+        Assert.Equal(new[] { "create_instance", "install_mod", "install_mod", "get_instance_mods" },
+            tools.SkipWhile(m => m.Parts[0].Tool!.Name != "create_instance").Select(m => m.Parts[0].Tool!.Name));
+        foreach (var toolMessage in tools)
         {
-            var call = wire[2 * i + 2].GetProperty("tool_calls")[0];
-            var answer = wire[2 * i + 3];
-            Assert.Equal("tool", answer.GetProperty("role").GetString());
-            Assert.Equal(call.GetProperty("id").GetString(), answer.GetProperty("tool_call_id").GetString());
-            Assert.Equal(approved[i].Parts[0].Tool!.Arguments, call.GetProperty("function").GetProperty("arguments").GetString());
+            var index = saved.Messages.ToList().FindIndex(m => m.Id == toolMessage.Id);
+            Assert.True(index > 0);
+            var call = Assert.Single(saved.Messages[index - 1].Parts.Where(p => p.Kind == ChatPartKind.ToolCall)).Tool!;
+            Assert.Equal(toolMessage.Parts[0].Tool!.CallId, call.CallId);
+            Assert.Equal(toolMessage.Parts[0].Tool!.Arguments, call.Arguments);
         }
-        Assert.DoesNotContain("private-reasoning", last.GetRawText());
+        Assert.Equal(ChatPartKind.Verification, saved.Messages.Last().Parts[0].Kind);
+        Assert.Contains("automatic.jar", saved.Messages.Last().Parts[0].Text);
+        script.Offline = false;
+        await RunAsync(_ => throw new InvalidOperationException(), history: saved);
+        Assert.DoesNotContain("sk-sensitive", script.Requests.Last().GetRawText());
+        Assert.DoesNotContain("host_", script.Requests.Last().GetRawText());
         Assert.DoesNotContain("private-reasoning", JsonSerializer.Serialize(saved));
         var audit = Audit;
         Assert.Contains("automatic.jar", audit);
@@ -124,9 +129,6 @@ public sealed partial class AgentToolTests : TestTempDirectory
             string.Join("\n", catalog.ReplayMods.Values.Select(m => $"**{m.Title}**: `{m.Id}` ({m.Number}) - 优化")));
         script.Call("list_instances", new { });
         script.Call("create_instance", new { instanceName = name, versionIds = ids });
-        foreach (var versionId in ids)
-            script.Call("install_mod", new { instanceName = name, versionId });
-        script.Call("get_instance_mods", new { instanceName = name });
         await RunAsync(_ => ApprovalDecision.Once);
 
         Assert.All(Results, r => Assert.Null(r.ErrorCode));
@@ -166,8 +168,6 @@ public sealed partial class AgentToolTests : TestTempDirectory
             script.Call("resolve_target_versions", new { });
         script.Call("list_instances", new { });
         script.Call("create_instance", structured ? (object)new { planId = draft!.PlanId } : selection);
-        script.Call("install_mod", new { instanceName = "Fresh", versionId = "a" });
-        script.Call("get_instance_mods", new { instanceName = "Fresh" });
         await RunAsync(_ => ApprovalDecision.Once, history: saved, prompt: "执行");
 
         var plan = Assert.Single(Approvals).Tool!.Preview!.Plan!;
@@ -278,7 +278,6 @@ public sealed partial class AgentToolTests : TestTempDirectory
         script.Call("list_instances", new { });
         script.Call("create_instance", new { instanceName = "Fresh", versionIds = Array.Empty<string>() },
             "Fresh\nMinecraft 1.21.8 · Fabric 0.16.0 · Fabric API 0.129+1.21.8");
-        script.Call("get_instance_mods", new { instanceName = "Fresh" });
         await RunAsync(_ => ApprovalDecision.Once);
 
         Assert.All(Results, r => Assert.Equal(ToolStage.Completed, r.Stage));
@@ -328,7 +327,6 @@ public sealed partial class AgentToolTests : TestTempDirectory
         script.Call("list_instances", new { });
         script.Call("create_instance", new { instanceName = "Fresh", versionIds = Array.Empty<string>() },
             $"Fresh\nMinecraft 1.21.8 · {label}");
-        script.Call("get_instance_mods", new { instanceName = "Fresh" });
         await RunAsync(_ => ApprovalDecision.Once);
         Assert.Single(instances.CreatedInstances);
         Assert.False(instances.LastInstallFabricApi);
@@ -352,8 +350,6 @@ public sealed partial class AgentToolTests : TestTempDirectory
         script.Call("get_mod_versions", new { projectId = "a" });
         script.Call("create_instance", new { instanceName = "Fresh", versionIds = new[] { "a" } },
             "Fresh\nMinecraft official · Fabric 0.17.0\nAlpha release-a");
-        if (!direct)
-            script.Call("install_mod", new { instanceName = "Fresh", versionId = "a" });
         await RunAsync(_ => ApprovalDecision.Once);
 
         Assert.Equal("fabric_api_disabled", Results.Last().ErrorCode);
@@ -375,8 +371,6 @@ public sealed partial class AgentToolTests : TestTempDirectory
         script.Call("list_instances", new { });
         script.Call("create_instance", new { instanceName = "Fresh", versionIds = new[] { "a-7" } },
             "Fresh\nMinecraft 1.21.8 · NeoForge 21.8.1\nAlpha release-a-7");
-        script.Call("install_mod", new { instanceName = "Fresh", versionId = "a-7" });
-        script.Call("get_instance_mods", new { instanceName = "Fresh" });
         await RunAsync(_ => ApprovalDecision.Once);
 
         Assert.All(Results, r => Assert.Equal(ToolStage.Completed, r.Stage));
@@ -401,8 +395,6 @@ public sealed partial class AgentToolTests : TestTempDirectory
         script.Call("get_mod_versions", new { projectId = "a" });
         script.Call("create_instance", new { instanceName = "Fresh", versionIds = new[] { "a" } },
             "Fresh\nMinecraft 1.21.8 · Fabric 0.17.0 · Fabric API 0.129+1.21.8\nAlpha release-a");
-        script.Call("install_mod", new { instanceName = "Fresh", versionId = "a" });
-        script.Call("get_instance_mods", new { instanceName = "Fresh" });
         await RunAsync(_ => ApprovalDecision.Once);
 
         Assert.Equal("pinned", instances.LastFabricApiVersionId);
@@ -449,13 +441,9 @@ public sealed partial class AgentToolTests : TestTempDirectory
     }
 
     [Fact]
-    public async Task ReasoningOnlyAfterVerificationKeepsInstanceAndProvidesFileSummary()
+    public async Task HostVerificationKeepsInstanceAndProvidesFileSummary()
     {
         Prepare();
-        foreach (var version in new[] { "a", "b" })
-            script.Call("install_mod", new { instanceName = "Fresh", versionId = version });
-        script.Call("get_instance_mods", new { instanceName = "Fresh" });
-        script.ReasoningOnly();
         var saved = await RunAsync(_ => ApprovalDecision.Once);
         Assert.Single(instances.CreatedInstances);
         Assert.Equal(0, instances.DeleteCallCount);
@@ -473,20 +461,12 @@ public sealed partial class AgentToolTests : TestTempDirectory
         Prepare(version: "obsolete");
         script.Call("create_instance", new { instanceName = "Fresh", versionIds = new[] { "beta-a" } },
             "Fresh\n" + DefaultTarget + "\nAlpha beta-beta-a (beta).");
-        script.Call("install_mod", new { instanceName = "Fresh", versionId = "b" });
-        script.Text("I am done before verification.");
-        script.Call("install_mod", new { instanceName = "Fresh", versionId = "beta-a" });
-        script.Call("get_instance_mods", new { instanceName = "Fresh" });
         await RunAsync(_ => ApprovalDecision.Once);
 
-        var install = script.Requests.First(r => r.TryGetProperty("tools", out var tools)
-            && tools.GetArrayLength() == 1 && tools[0].GetProperty("function").GetProperty("name").GetString() == "install_mod");
-        Assert.DoesNotContain("obsolete", install.GetRawText());
-        var fields = install.GetProperty("tools")[0].GetProperty("function").GetProperty("parameters").GetProperty("properties");
-        Assert.Equal("Fresh", Assert.Single(fields.GetProperty("instanceName").GetProperty("enum").EnumerateArray()).GetString());
-        Assert.Equal("beta-a", Assert.Single(fields.GetProperty("versionId").GetProperty("enum").EnumerateArray()).GetString());
-        var stale = Results.Single(r => r.ErrorCode == "version_not_in_approved_plan");
-        Assert.Contains("\"pending\":[\"beta-a\"]", stale.Result);
+        Assert.Contains(Results, t => t.Name == "create_instance" && t.ErrorCode == "unknown_version");
+        var install = Assert.Single(Results.Where(t => t.Name == "install_mod"));
+        Assert.Equal("beta-a", JsonSerializer.Deserialize<JsonElement>(install.Arguments).GetProperty("versionId").GetString());
+        Assert.DoesNotContain("obsolete", install.Arguments);
         Assert.Single(Approvals);
         Assert.Equal("beta-a", Assert.Single(catalog.Installed));
         Assert.Contains("\"verified\":true", Results.Last().Result);
@@ -494,18 +474,15 @@ public sealed partial class AgentToolTests : TestTempDirectory
     }
 
     [Fact]
-    public async Task DisabledToolReturnsResultAndNextTurnRetainsFailedPlanWithoutOrphanCalls()
+    public async Task HostFailureAndNextTurnRetainFailedPlanWithoutOrphanCalls()
     {
         Prepare();
         catalog.Fail = true;
         instances.DeleteHandler = (_, _) => Task.FromResult(false);
-        script.Call("install_mod", new { instanceName = "Fresh", versionId = "a" });
-        script.Call("list_instances", new { }, "Installation stopped.");
-        script.Text("Fresh needs manual review.");
         var failed = await RunAsync(_ => ApprovalDecision.Once);
-        Assert.Equal("tools_disabled", Results.Last().ErrorCode);
-        Assert.Contains("tools_disabled", script.Requests.Last().GetRawText());
-        Assert.Equal("Fresh needs manual review.", failed.Messages.Last().Parts[0].Text);
+        Assert.Equal("tool_failed", Results.Last().ErrorCode);
+        Assert.Equal(ChatError.Unverified, events.Last().Error);
+        Assert.Contains(failed.Messages.Last().Parts, p => p.Error == ChatError.RollbackFailed);
         Assert.Contains("delete_returned_false", Audit);
         Assert.Equal(1, instances.DeleteCallCount);
 
@@ -549,27 +526,25 @@ public sealed partial class AgentToolTests : TestTempDirectory
     [Theory]
     [InlineData("interrupted")]
     [InlineData("download-failed")]
-    [InlineData("unverified")]
     [InlineData("changed")]
     [InlineData("delete-throws")]
     [InlineData("verification-failed")]
-    [InlineData("outside-plan")]
     public async Task RollbackIsLimitedToTheUnchangedInstanceFromThisRun(string scenario)
     {
         var original = new GameInstance { Name = "Keep", InstanceDirectory = "Existing" };
         instances.CreatedInstances.Add(original);
         Prepare();
-        if (scenario == "verification-failed")
-            script.Call("get_instance_mods", new { instanceName = "Fresh" });
-        else if (scenario != "unverified")
-            script.Call("install_mod", new { instanceName = "Fresh", versionId = scenario == "outside-plan" ? "x" : "a" });
         catalog.Fail = scenario == "download-failed";
         if (scenario == "delete-throws")
         {
             catalog.Fail = true;
             instances.DeleteHandler = (_, _) => throw new IOException("secret-failure");
         }
-        var saved = await RunAsync(_ => ApprovalDecision.Once, onInstall: cancel =>
+        var saved = await RunAsync(_ => ApprovalDecision.Once, onVerify: () =>
+        {
+            if (scenario == "verification-failed")
+                catalog.EmptyInstance = true; // Simulate the initial API file disappearing.
+        }, onInstall: cancel =>
         {
             if (scenario == "changed")
                 instances.CreatedInstances[1] = new GameInstance
@@ -581,7 +556,10 @@ public sealed partial class AgentToolTests : TestTempDirectory
         });
         Assert.Equal(1, instances.CreateCallCount);
         Assert.Same(original, instances.CreatedInstances[0]);
-        Assert.Empty(catalog.Installed);
+        if (scenario == "verification-failed")
+            Assert.Equal(new[] { "a", "b" }, catalog.Installed);
+        else
+            Assert.Empty(catalog.Installed);
         var rollback = Assert.Single(saved.Messages.SelectMany(m => m.Parts).Where(p => p.Kind == ChatPartKind.Rollback));
         var failed = scenario is "changed" or "delete-throws";
         Assert.Equal(failed ? ChatError.RollbackFailed : ChatError.RolledBack, rollback.Error);
@@ -598,7 +576,7 @@ public sealed partial class AgentToolTests : TestTempDirectory
         {
             Assert.Equal("verification_failed", Results.Last().ErrorCode);
             Assert.Contains("\"instanceRemoved\":true", Results.Last().Result);
-            Assert.False(script.Requests.Last().TryGetProperty("tools", out _));
+            Assert.Equal(ChatError.Unverified, events.Last().Error);
         }
         Assert.Single(Approvals);
     }
@@ -606,22 +584,21 @@ public sealed partial class AgentToolTests : TestTempDirectory
     [Fact]
     public async Task BuildGrantCannotTargetAnotherInstanceOrSurviveVerificationOrHistoryReplay()
     {
-        Prepare();
-        script.Call("install_mod", new { instanceName = "Other", versionId = "a" });
-        script.Call("install_mod", new { instanceName = "Fresh", versionId = "a" });
-        script.Call("install_mod", new { instanceName = "Fresh", versionId = "a" });
-        script.Call("install_mod", new { instanceName = "Fresh", versionId = "b" });
-        script.Call("get_instance_mods", new { instanceName = "Fresh" });
-        script.Call("install_mod", new { instanceName = "Fresh", versionId = "a" });
+        Prepare(queueUntrustedCalls: true);
         var saved = await RunAsync(_ => ApprovalDecision.Once);
+        Assert.Equal(ChatPartKind.Verification, saved.Messages.Last().Parts[0].Kind);
         script.Call("install_mod", new { instanceName = "Fresh", versionId = "a" });
         await RunAsync(_ => ApprovalDecision.Rejected, history: saved);
 
         Assert.Single(Approvals);
         Assert.Equal(new[] { "a", "b" }, catalog.Installed);
-        Assert.Equal(new string?[] { "version_not_in_approved_plan", null, "already_installed", null,
-            "version_not_in_approved_plan", "version_not_in_approved_plan" },
-            Results.Where(t => t.Name == "install_mod").Select(t => t.ErrorCode));
+        Assert.Equal(new string?[] { "approved_plan_only", null },
+            Results.Where(t => t.Name == "get_instance_mods").Select(t => t.ErrorCode));
+        var installs = Results.Where(t => t.Name == "install_mod").ToArray();
+        Assert.Equal(new string?[] { "version_not_in_approved_plan", "version_not_in_approved_plan",
+            "version_not_in_approved_plan", null, null, "version_not_in_approved_plan" },
+            installs.Select(t => t.ErrorCode));
+        Assert.All(installs.Where(t => t.Stage == ToolStage.Completed), t => Assert.StartsWith("host_", t.CallId));
         Assert.Equal(0, instances.DeleteCallCount);
     }
 
@@ -735,17 +712,19 @@ public sealed partial class AgentToolTests : TestTempDirectory
         Assert.Equal(ChatError.Audit, events.Last().Error);
     }
 
-    [Fact]
-    public async Task AuditFailureAfterCreationRollsBackAndStopsBeforeNextTool()
+    [Theory]
+    [InlineData("create_instance", 0)]
+    [InlineData("install_mod", 1)]
+    [InlineData("get_instance_mods", 2)]
+    public async Task AuditFailureRollsBackAndStopsBeforeNextStep(string tool, int installed)
     {
         Prepare();
-        script.Call("install_mod", new { instanceName = "Fresh", versionId = "a" });
-        var saved = await RunAsync(_ => ApprovalDecision.Once, new FailedWriteAudit(afterExecution: true));
+        var saved = await RunAsync(_ => ApprovalDecision.Once, new FailedWriteAudit(afterExecution: true, tool: tool));
         Assert.Equal(ChatError.Audit, events.Last().Error);
         Assert.Empty(instances.CreatedInstances);
         Assert.Equal(1, instances.DeleteCallCount);
-        Assert.Empty(catalog.Installed);
-        Assert.Equal("create_instance", Results.Last().Name);
+        Assert.Equal(installed, catalog.Installed.Count);
+        Assert.Equal(tool, Results.Last().Name);
         Assert.Contains(saved.Messages.Last().Parts, part => part.Error == ChatError.RolledBack);
     }
 
@@ -761,7 +740,7 @@ public sealed partial class AgentToolTests : TestTempDirectory
         Assert.Empty(Approvals);
     }
 
-    private void Prepare(string plan = Plan, string version = "a", bool separatePlan = false)
+    private void Prepare(string plan = Plan, string version = "a", bool separatePlan = false, bool queueUntrustedCalls = false)
     {
         script.Call("resolve_target_versions", new { });
         script.Call("list_instances", new { });
@@ -769,6 +748,16 @@ public sealed partial class AgentToolTests : TestTempDirectory
         {
             script.Call("search_mods", new { query = "sk-sensitive-" + project });
             script.Call("get_mod_versions", new { projectId = project });
+        }
+        if (queueUntrustedCalls)
+        {
+            script.Calls(plan,
+                ("create_instance", new { instanceName = "Fresh", versionIds = new[] { version, "b" } }),
+                ("get_instance_mods", new { instanceName = "Fresh" }),
+                ("install_mod", new { instanceName = "Other", versionId = "a" }),
+                ("install_mod", new { instanceName = "Fresh", versionId = "outside" }),
+                ("install_mod", new { instanceName = "Fresh", versionId = "a" }));
+            return;
         }
         if (separatePlan)
         {
@@ -781,7 +770,7 @@ public sealed partial class AgentToolTests : TestTempDirectory
 
     private async Task<ChatSession> RunAsync(Func<AgentEvent, ApprovalDecision> decide, IAgentAuditLogger? audit = null,
         ChatSession? history = null, Action<CancellationTokenSource>? onInstall = null, string? prompt = null,
-        RepairOptions? repair = null, Action<CancellationTokenSource>? onLaunch = null)
+        RepairOptions? repair = null, Action<CancellationTokenSource>? onLaunch = null, Action? onVerify = null)
     {
         var settings = new TestSettingsService(this.settings);
         var loader = new FakeLoaderProvider
@@ -811,7 +800,9 @@ public sealed partial class AgentToolTests : TestTempDirectory
             NullLogger<RepairCoordinator>.Instance);
         var executor = new AgentToolExecutor(registry, audit ?? new JsonlAgentAuditLogger(Paths, "test"),
             NullLogger<AgentToolExecutor>.Instance, repairs);
-        var loop = new AgentLoop(client, History, registry, executor, NullLogger<AgentLoop>.Instance, repairs);
+        var loop = new AgentLoop(client, History, registry, executor,
+            new BuildInstanceWorkflow(executor, registry, NullLogger<BuildInstanceWorkflow>.Instance),
+            NullLogger<AgentLoop>.Instance, repairs);
         using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         host.Launched = onLaunch is null ? null : () => onLaunch(cancel);
         var session = history ?? ChatSession.Create();
@@ -821,6 +812,8 @@ public sealed partial class AgentToolTests : TestTempDirectory
             events.Add(e);
             if (e.Kind == AgentEventKind.ToolExecutionStart && e.Tool?.Name == "install_mod")
                 onInstall?.Invoke(cancel);
+            if (e.Kind == AgentEventKind.ToolExecutionStart && e.Tool?.Name == "get_instance_mods")
+                onVerify?.Invoke();
             if (e.Kind != AgentEventKind.ApprovalRequested)
                 return;
             var decision = decide(e);
@@ -833,16 +826,17 @@ public sealed partial class AgentToolTests : TestTempDirectory
         return await History.LoadAsync(session.Id);
     }
 
-    private sealed class FailedWriteAudit(bool afterExecution = false) : IAgentAuditLogger
+    private sealed class FailedWriteAudit(bool afterExecution = false, string tool = "create_instance") : IAgentAuditLogger
     {
         public Task AppendAsync(AgentAuditEntry entry) =>
-            entry.ToolName == "create_instance" && (entry.Status == ToolStage.Completed) == afterExecution
+            entry.ToolName == tool && (entry.Status == ToolStage.Completed) == afterExecution
                 ? throw new IOException() : Task.CompletedTask;
     }
 
     private sealed class Script : HttpMessageHandler
     {
         private readonly Queue<Func<JsonElement, string>> responses = [];
+        public bool Offline { get; set; }
         public List<JsonElement> Requests { get; } = [];
         public List<Uri> ApiRequests { get; } = [];
 
@@ -890,6 +884,8 @@ public sealed partial class AgentToolTests : TestTempDirectory
                     """) };
             }
             Requests.Add(JsonSerializer.Deserialize<JsonElement>(await request.Content!.ReadAsStringAsync(ct)));
+            if (Offline)
+                throw new HttpRequestException("Model endpoint is offline.");
             var answer = responses.TryDequeue(out var next) ? next(Requests[^1]) : Chunk(new { content = "summary" }, "stop");
             return new(HttpStatusCode.OK) { Content = new StringContent(answer + "data: [DONE]\n\n") };
         }

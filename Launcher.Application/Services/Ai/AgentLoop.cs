@@ -13,9 +13,9 @@ namespace Launcher.Application.Services.Ai;
 
 public sealed class AgentLoop(
     ILlmClient client, IChatSessionStore store, IAgentToolRegistry registry,
-    AgentToolExecutor executor, ILogger<AgentLoop> logger, RepairCoordinator? repairs = null) : IAgentLoop
+    AgentToolExecutor executor, BuildInstanceWorkflow builds, ILogger<AgentLoop> logger, RepairCoordinator? repairs = null) : IAgentLoop
 {
-    // Enough for a complete search/version/install cycle for each mod, with bounded retries.
+    // Enough for a complete search/version selection cycle for each mod, with bounded retries.
     internal const int MaximumSteps = 80;
     internal const int MaximumPlanRejections = 2;
     public bool Decide(Guid messageId, ApprovalDecision decision) => executor.Decide(messageId, decision);
@@ -66,25 +66,11 @@ public sealed class AgentLoop(
                     .ConfigureAwait(false);
                 var calls = reply.Parts.Where(p => p.Kind == ChatPartKind.ToolCall).ToArray();
                 error = reply.Parts[0].Error;
-                if (calls.Length == 0 && error == ChatError.None && context.Build.Rollback is not null && !context.Build.Verified)
-                {
-                    error = ChatError.Unverified;
-                    reply = reply with { Parts = [new(ChatPartKind.Text, ChatPartState.Error, "", error)] };
-                }
-                if ((context.ToolsDisabled) && calls.Length > 0 && ++disabledReplies > 2)
+                if (context.ToolsDisabled && calls.Length > 0 && ++disabledReplies > 2)
                 {
                     calls = [];
                     error = ChatError.StepLimit;
                     reply = reply with { Parts = [new(ChatPartKind.Text, ChatPartState.Error, reply.Parts[0].Text, error)] };
-                }
-                if (context.Build.Verified && error != ChatError.None && error != ChatError.Stopped)
-                {
-                    // The installation is committed even if the provider fails to write a final answer.
-                    logger.LogWarning("AI summary unavailable after verification. ChatId={ChatId} Error={Error}", session.Id, error);
-                    error = ChatError.None;
-                    reply = reply with { Parts = [new(ChatPartKind.Verification, ChatPartState.Done,
-                        string.Join(Environment.NewLine, [context.Build.Created!.Name, context.Build.Target!.PlanLine,
-                            .. context.Build.Plan.Values.Select(choice => choice.Label), .. context.Build.ExpectedFiles.Order()]))] };
                 }
                 publish(new(AgentEventKind.MessageEnd, reply));
                 // Some models emit the plan as a complete text answer, then need a separate
@@ -124,8 +110,18 @@ public sealed class AgentLoop(
                         logger.LogWarning("AI visible plan validation retries exhausted. ChatId={ChatId} Count={Count}",
                             session.Id, planRejections);
                     }
-                    if (context.Build.Verified)
-                        context.Build.Rollback = null;
+                }
+                // Finish the model's batch under its original permissions before
+                // dispatching host steps. Never adopt a queued installation request.
+                if (context.Build.Created is not null)
+                {
+                    var report = await builds.CompleteAsync(session, context, AppendBuildMessageAsync,
+                        publish, cancellationToken).ConfigureAwait(false);
+                    final = session.Next(ChatRole.Assistant, [report]);
+                    publish(new(AgentEventKind.MessageStart, final));
+                    publish(new(AgentEventKind.MessageEnd, final));
+                    publish(new(AgentEventKind.TurnEnd));
+                    break;
                 }
                 publish(new(AgentEventKind.TurnEnd));
                 if (context.RepairState.Cycle?.Terminal is not null)
@@ -180,6 +176,10 @@ public sealed class AgentLoop(
         logger.LogInformation("AI turn settled. ChatId={ChatId} Result={Result} ElapsedMs={ElapsedMs}",
             session.Id, error, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
         publish(new(AgentEventKind.AgentSettled, Error: error, Session: session));
+
+        // Keep the latest durable parent even if a later step throws and needs rollback.
+        async Task<ChatSession> AppendBuildMessageAsync(ChatMessage message) =>
+            session = await CommitAsync(session, message).ConfigureAwait(false);
     }
 
     private async Task<ChatMessage> GenerateAsync(ChatSession session, AgentToolContext context,
@@ -197,16 +197,6 @@ public sealed class AgentLoop(
             var input = AgentPrompt.Build(session, context, registry.Definitions);
             reply = reply with { Parts = [reply.Parts[0] with { State = ChatPartState.Streaming }] };
             await ReadReplyAsync(input).ConfigureAwait(false);
-            if (calls.Count == 0 && context.Build.Rollback is not null && !context.Build.Verified && !context.Closed)
-            {
-                // One chance to finish the approved work. Never derive a write request from prose.
-                cancellationToken.ThrowIfCancellationRequested();
-                text.Clear();
-                await ReadReplyAsync(input with
-                {
-                    SystemPrompt = input.SystemPrompt + "\n安装尚未核验。现在只调用当前可用的工具，完成核验后再总结。"
-                }).ConfigureAwait(false);
-            }
             cancellationToken.ThrowIfCancellationRequested();
             if (calls.Count == 0 && string.IsNullOrWhiteSpace(text.ToString()))
                 error = thinking ? ChatError.ReasoningOnly : ChatError.InvalidResponse;
@@ -248,9 +238,7 @@ public sealed class AgentLoop(
                     continue;
 
                 text.Append(chunk);
-                // Hold unverified claims while writes are in progress.
-                if (context.Build.Created is null || context.ToolsDisabled)
-                    publish(new(AgentEventKind.MessageUpdate, reply, Delta: chunk));
+                publish(new(AgentEventKind.MessageUpdate, reply, Delta: chunk));
             }
         }
     }

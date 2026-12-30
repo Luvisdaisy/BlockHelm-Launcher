@@ -73,6 +73,7 @@ public sealed class InstancePlanService(TargetVersionCatalog targets, IResourceC
             throw new ToolException("select_fabric_api_in_target");
         if (target.Api is null && planned.Any(c => c.Version.RequiredDependencies.Any(d => target.IsFabricApi(d.Project))))
             throw new ToolException("fabric_api_disabled");
+        ValidateSelectedDependencies(target, planned);
 
         var build = PreparedBuild.Create(target, name, [.. planned], await settings.LoadAsync(ct),
             matches && write ? draft!.PlanId : null);
@@ -81,6 +82,27 @@ public sealed class InstancePlanService(TargetVersionCatalog targets, IResourceC
         context.Build.Prepared = build;
         discovery.Draft = build.Snapshot;
         return build.Preview();
+    }
+
+    internal static void ValidateSelectedDependencies(ResolvedTarget target, IReadOnlyList<ModChoice> planned)
+    {
+        foreach (var choice in planned)
+        foreach (var dependency in choice.Version.RequiredDependencies)
+        {
+            if (string.IsNullOrEmpty(dependency.VersionId))
+                continue;
+
+            var selected = target.IsFabricApi(dependency.Project)
+                ? target.Api?.VersionId
+                : planned.FirstOrDefault(c => !string.IsNullOrEmpty(dependency.Project.ProjectId) &&
+                    c.Project.ProjectId == dependency.Project.ProjectId)?.Version.VersionId;
+            if (selected is not null && selected != dependency.VersionId)
+                throw new ToolException("dependency_version_conflict", new
+                {
+                    versionId = choice.Version.VersionId, projectId = dependency.Project.ProjectId,
+                    requiredVersionId = dependency.VersionId, selectedVersionId = selected
+                });
+        }
     }
 
     internal static void CheckName(IReadOnlyList<GameInstance> instances, string name)

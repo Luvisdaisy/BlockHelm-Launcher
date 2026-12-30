@@ -185,6 +185,7 @@ public partial class App : System.Windows.Application
                 provider.GetRequiredService<Launcher.Infrastructure.LauncherPathProvider>(),
                 typeof(App).Assembly.GetName().Version!.ToString()));
             services.AddSingleton<AgentToolExecutor>();
+            services.AddSingleton<BuildInstanceWorkflow>();
             services.AddSingleton<IAgentLoop, AgentLoop>();
             services.AddSingleton<AiConfigurationViewModel>();
             services.AddSingleton<AiChatViewModel>();

@@ -142,7 +142,7 @@ internal sealed class AgentDiscovery
         if (tool.Name == "search_mods" && data.TryGetProperty("projects", out var projects)
             && projects.ValueKind == JsonValueKind.Array)
         {
-            foreach (var item in projects.EnumerateArray().Take(5))
+            foreach (var item in projects.EnumerateArray().Take(10))
                 if (Id(item, "projectId") is { } id && Id(item, "title") is { } title)
                 {
                     Projects[id] = new() { ProjectId = id, Title = title, Source = ResourceProjectSource.Modrinth };

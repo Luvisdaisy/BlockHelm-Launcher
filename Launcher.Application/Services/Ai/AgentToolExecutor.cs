@@ -23,7 +23,7 @@ public sealed class AgentToolExecutor(IAgentToolRegistry registry, IAgentAuditLo
 
     internal async Task<ChatMessage> ExecuteAsync(ChatSession session, ToolExecution request,
         AgentToolContext context, IReadOnlyList<AgentToolDefinition> offered,
-        Action<AgentEvent> publish, CancellationToken ct)
+        Action<AgentEvent> publish, CancellationToken ct, bool hostBuildStep = false)
     {
         var message = session.Next(ChatRole.Tool, []);
         var cycle = context.RepairState.Cycle;
@@ -77,8 +77,10 @@ public sealed class AgentToolExecutor(IAgentToolRegistry registry, IAgentAuditLo
         {
             if (context.ToolsDisabled)
                 throw new ToolException(request.Name == "install_mod" ? "version_not_in_approved_plan" : "tools_disabled");
-            if (context.Build.Created is not null && request.Name is not ("install_mod" or "get_instance_mods"))
-                throw new ToolException("approved_plan_only");
+            // An earlier call in the same model batch can create the instance. Even a
+            // previously offered read must not become the host's final verification.
+            if (context.Build.Created is not null && !hostBuildStep)
+                throw new ToolException(request.Name == "install_mod" ? "version_not_in_approved_plan" : "approved_plan_only");
             if (!registry.Tools.TryGetValue(request.Name, out var tool))
                 throw new ToolException("unknown_tool");
 

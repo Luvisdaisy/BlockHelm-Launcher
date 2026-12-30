@@ -829,7 +829,9 @@ public sealed class ChatIntegrationTests : TestTempDirectory
         var registry = new AgentToolRegistry([]);
         var executor = new AgentToolExecutor(registry, new JsonlAgentAuditLogger(Paths, "test"),
             NullLogger<AgentToolExecutor>.Instance);
-        return new(client, store, registry, executor, NullLogger<AgentLoop>.Instance);
+        return new(client, store, registry, executor,
+            new BuildInstanceWorkflow(executor, registry, NullLogger<BuildInstanceWorkflow>.Instance),
+            NullLogger<AgentLoop>.Instance);
     }
 
     private sealed class TestHandler(string response, HttpStatusCode status = HttpStatusCode.OK) : HttpMessageHandler
