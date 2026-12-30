@@ -5,6 +5,7 @@
  */
 
 using System.Text;
+using System.Text.Json;
 using System.Diagnostics;
 using Launcher.Domain.Models.Ai;
 using Microsoft.Extensions.Logging;
@@ -49,8 +50,12 @@ public sealed class AgentLoop(
                     throw new ChatException(ChatError.Configuration);
                 context.RepairState.Cycle = new(linkedInstance, configuration.Repair is { IsValid: true } options ? options : new());
             }
-            else if (linkedInstance is null)
-                context.Build.Discovery.Restore(session);
+            else
+            {
+                context.Build.Request.Read(session, prompt);
+                if (linkedInstance is null)
+                    context.Build.Discovery.Restore(session);
+            }
             for (var step = 0; step < MaximumSteps; step++)
             {
                 publish(new(AgentEventKind.TurnStart));
@@ -60,9 +65,31 @@ public sealed class AgentLoop(
                     session = await CommitAsync(session, user).ConfigureAwait(false);
                     publish(new(AgentEventKind.MessageStart, user));
                     publish(new(AgentEventKind.MessageEnd, user, Session: session));
+                    var request = context.Build.Request;
+                    if (request.WantsCreation && linkedInstance is not null)
+                    {
+                        final = session.Next(ChatRole.Assistant,
+                            [new(ChatPartKind.BuildStatus, ChatPartState.Done, "linked_instance")]);
+                        publish(new(AgentEventKind.MessageStart, final));
+                        publish(new(AgentEventKind.MessageEnd, final));
+                        publish(new(AgentEventKind.TurnEnd));
+                        break;
+                    }
+                    if (linkedInstance is null && request.Active)
+                    {
+                        if (request.HasPins)
+                            await QueryAsync("resolve_target_versions", new
+                            {
+                                minecraftVersion = request.Minecraft, loader = "fabric", loaderVersion = request.LoaderVersion
+                            }).ConfigureAwait(false);
+                        else if (request.AdviceOnly && request.NeedsMods)
+                            await QueryAsync("get_mod_recommendations", new { }).ConfigureAwait(false);
+                        if (request.WantsCreation)
+                            await QueryAsync("list_instances", new { }).ConfigureAwait(false);
+                    }
                 }
 
-                var reply = await GenerateAsync(session, context, configuration, publish, cancellationToken)
+                var (reply, advertised) = await GenerateAsync(session, context, configuration, publish, cancellationToken)
                     .ConfigureAwait(false);
                 var calls = reply.Parts.Where(p => p.Kind == ChatPartKind.ToolCall).ToArray();
                 error = reply.Parts[0].Error;
@@ -76,6 +103,7 @@ public sealed class AgentLoop(
                 // Some models emit the plan as a complete text answer, then need a separate
                 // generation to request the approval card. Never infer a tool call from text.
                 var followUp = calls.Length == 0 && error == ChatError.None && !context.Closed
+                    && !context.Build.Request.Active
                     && !context.LaunchState.InLaunchFlow && context.Inspection is null && !context.Build.PlanFollowUp && context.Build.Created is null && !context.Build.Discovery.ResolutionFailed
                     && context.Build.Prepared is null
                     && context.Build.HasVersions(reply.Parts[0].Text);
@@ -88,7 +116,7 @@ public sealed class AgentLoop(
                     break;
                 }
 
-                var offered = AgentToolAvailability.ForBatch(context, registry, calls);
+                var offered = AgentToolAvailability.ForBatch(context, registry, calls, advertised);
                 context.Build.PlanFollowUp = followUp;
 
                 session = await CommitAsync(session, reply).ConfigureAwait(false);
@@ -180,15 +208,37 @@ public sealed class AgentLoop(
         // Keep the latest durable parent even if a later step throws and needs rollback.
         async Task<ChatSession> AppendBuildMessageAsync(ChatMessage message) =>
             session = await CommitAsync(session, message).ConfigureAwait(false);
+
+        async Task QueryAsync(string name, object args)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var offered = AgentToolAvailability.Select(context, registry.Definitions);
+            if (!registry.Tools.TryGetValue(name, out var tool) || tool.RequiresApproval ||
+                !offered.Any(definition => definition.Name == name))
+                return;
+            var request = new ToolExecution($"host_{Guid.NewGuid():N}", name, false,
+                JsonSerializer.Serialize(args, AgentPrompt.Json));
+            var call = session.Next(ChatRole.Assistant, [new(ChatPartKind.ToolCall, ChatPartState.Done, "", Tool: request)]);
+            session = await CommitAsync(session, call).ConfigureAwait(false);
+            var result = await executor.ExecuteAsync(session, request, context, offered, publish, cancellationToken)
+                .ConfigureAwait(false);
+            session = await CommitAsync(session, result).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (result.Parts[0].Error == ChatError.Audit)
+                throw new ChatException(ChatError.Audit);
+        }
     }
 
-    private async Task<ChatMessage> GenerateAsync(ChatSession session, AgentToolContext context,
+    private async Task<(ChatMessage Reply, IReadOnlyList<AgentToolDefinition> Advertised)> GenerateAsync(
+        ChatSession session, AgentToolContext context,
         ChatConfiguration configuration, Action<AgentEvent> publish, CancellationToken cancellationToken)
     {
         var reply = session.Next(ChatRole.Assistant, [new(ChatPartKind.Text, ChatPartState.Pending, "")]);
         publish(new(AgentEventKind.MessageStart, reply));
         var text = new StringBuilder();
         var calls = new List<ChatPart>();
+        IReadOnlyList<AgentToolDefinition> advertised = [];
+        var request = context.Build.Request;
         var thinking = false;
         var error = ChatError.None;
         try
@@ -198,6 +248,22 @@ public sealed class AgentLoop(
             reply = reply with { Parts = [reply.Parts[0] with { State = ChatPartState.Streaming }] };
             await ReadReplyAsync(input).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
+            // Hold planning prose until it can be checked against actual tool events.
+            // A correction is a new generation, never a synthetic write or consent.
+            while (calls.Count == 0 && !context.Closed && request.Correct(input, context.Build) is { } correction)
+            {
+                logger.LogInformation("AI build correction. ChatId={ChatId} Reason={Reason} Attempt={Attempt}",
+                    session.Id, request.Blocker(context.Build), request.Corrections);
+                text.Clear();
+                await ReadReplyAsync(correction).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+            if (request.Review(context.Build, text.ToString(), calls.Count != 0, context.Closed) is { } reviewed)
+            {
+                if (calls.Count == 0)
+                    return (reply with { Parts = reviewed }, advertised);
+                text.Clear();
+            }
             if (calls.Count == 0 && string.IsNullOrWhiteSpace(text.ToString()))
                 error = thinking ? ChatError.ReasoningOnly : ChatError.InvalidResponse;
         }
@@ -212,17 +278,24 @@ public sealed class AgentLoop(
                 session.Id, error, ex.GetType().Name);
         }
         if (error != ChatError.None)
+        {
             calls.Clear();
+            if (request.Active)
+                text.Clear();
+        }
         var state = error == ChatError.None ? ChatPartState.Done : ChatPartState.Error;
-        return reply with { Parts = [new(ChatPartKind.Text, state, text.ToString(), error), .. calls] };
+        return (reply with { Parts = [new(ChatPartKind.Text, state, text.ToString(), error), .. calls] }, advertised);
 
         async Task ReadReplyAsync(LlmRequest input)
         {
+            advertised = input.Tools;
+            var prior = reply.Usage;
             await foreach (var delta in client.StreamAsync(configuration, input, cancellationToken).ConfigureAwait(false))
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (delta.Usage is { } usage)
-                    reply = reply with { Usage = usage };
+                    reply = reply with { Usage = prior is null ? usage :
+                        new(prior.Input + usage.Input, prior.Output + usage.Output, prior.Total + usage.Total) };
                 if (delta.Reasoning && !thinking)
                 {
                     thinking = true;
@@ -238,7 +311,8 @@ public sealed class AgentLoop(
                     continue;
 
                 text.Append(chunk);
-                publish(new(AgentEventKind.MessageUpdate, reply, Delta: chunk));
+                if (!request.Active)
+                    publish(new(AgentEventKind.MessageUpdate, reply, Delta: chunk));
             }
         }
     }

@@ -14,9 +14,8 @@ namespace Launcher.Application.Services.Ai;
 internal static class AgentToolAvailability
 {
     internal static IReadOnlyList<AgentToolDefinition> ForBatch(AgentToolContext context,
-        IAgentToolRegistry registry, IReadOnlyList<ChatPart> calls)
+        IAgentToolRegistry registry, IReadOnlyList<ChatPart> calls, IReadOnlyList<AgentToolDefinition> offered)
     {
-        var offered = Select(context, registry.Definitions);
         // A retry must be based on the new observation, never on a queued write.
         if (context.RepairState.Cycle is not null && calls.Count > 1)
             offered = offered.Where(t => !registry.Tools[t.Name].RequiresApproval).ToArray();
@@ -45,7 +44,7 @@ internal static class AgentToolAvailability
                 return tool with { Parameters = JsonSerializer.SerializeToElement(schema) };
             }).ToArray();
         }
-        if (context.Build.PlanFollowUp)
+        if (context.Build.PlanFollowUp && !context.Build.Request.AdviceOnly)
             return tools.Where(t => t.Name == (context.Instances is null ? "list_instances" : "create_instance")).ToArray();
         if (context.LaunchState.Intent is { } intent)
             return tools.Where(t => t.Name == "launch_instance" ||
@@ -62,12 +61,15 @@ internal static class AgentToolAvailability
         return tools.Where(t => t.Name switch
         {
             "list_minecraft_versions" or "get_loader_versions" or "resolve_target_versions" or "list_instances" => true,
-            "get_mod_recommendations" or "read_launch_diagnostics" or "analyze_error_text" => true,
-            "inspect_instance" or "inspect_launch" or "get_instance_mods" => context.Instances is not null,
+            "get_mod_recommendations" => true,
+            "read_launch_diagnostics" or "analyze_error_text" => !context.Build.Request.Active,
+            "inspect_instance" or "inspect_launch" or "get_instance_mods" =>
+                !context.Build.Request.Active && context.Instances is not null,
             "search_mods" => context.Build.Target is { LoaderKind: not LoaderKind.Vanilla },
             "get_mod_versions" => context.Build.Projects.Count > 0,
             "prepare_instance" => context.Build.Target is not null && !context.Build.Discovery.ResolutionFailed,
-            "create_instance" => context.Build.Target is not null && context.Instances is not null && !context.Build.Discovery.ResolutionFailed,
+            "create_instance" => !context.Build.Request.AdviceOnly && context.Build.Target is not null &&
+                context.Instances is not null && !context.Build.Discovery.ResolutionFailed,
             _ => false
         }).ToArray();
     }

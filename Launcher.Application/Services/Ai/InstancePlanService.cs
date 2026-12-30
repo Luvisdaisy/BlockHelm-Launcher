@@ -79,6 +79,7 @@ public sealed class InstancePlanService(TargetVersionCatalog targets, IResourceC
             matches && write ? draft!.PlanId : null);
         if (matches && write)
             build.Validate(draft!, target);
+        context.Build.Request.CheckPlan(build.Snapshot);
         context.Build.Prepared = build;
         discovery.Draft = build.Snapshot;
         return build.Preview();

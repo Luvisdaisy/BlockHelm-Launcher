@@ -91,6 +91,7 @@ public sealed class AgentToolExecutor(IAgentToolRegistry registry, IAgentAuditLo
                 throw new ToolException(request.Name switch
                 {
                     "install_mod" => "version_not_in_approved_plan",
+                    "create_instance" when context.Build.Request.AdviceOnly => "tools_disabled",
                     "create_instance" when context.Build.Target is null || context.Build.Discovery.ResolutionFailed =>
                         "resolve_target_versions_first",
                     "create_instance" when context.Instances is null => "list_instances_first",
@@ -101,6 +102,7 @@ public sealed class AgentToolExecutor(IAgentToolRegistry registry, IAgentAuditLo
             using var document = JsonDocument.Parse(request.Arguments);
             var args = document.RootElement;
             ValidateArguments(args, tool.Parameters);
+            context.Build.Request.CheckArguments(request.Name, args);
             if (context.LinkedInstance is { } linked && args.TryGetProperty("instanceName", out var name) &&
                 name.GetString() != linked.InstanceName)
                 throw new ToolException("linked_instance_only");
@@ -227,8 +229,13 @@ public sealed class AgentToolExecutor(IAgentToolRegistry registry, IAgentAuditLo
         if (repairWrite && cycle!.Attempts.LastOrDefault() is { } attempt)
             summary = JsonSerializer.Serialize(new { execution.RepairRound, attempt.Outcome, change = summary }, AgentPrompt.Json);
 
-        if (request.Name == "resolve_target_versions" && result.ErrorCode is not null && context.Build.Created is null)
-            context.Build.Discovery.ResolutionFailed = true;
+        if (request.Name == "resolve_target_versions" && context.Build.Created is null)
+        {
+            if (result.ErrorCode is not null)
+                context.Build.Discovery.ResolutionFailed = true;
+            else
+                context.Build.Request.Resolved();
+        }
 
         var stage = result.ErrorCode switch
         {

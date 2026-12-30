@@ -39,6 +39,20 @@ public sealed class AiPageViewTemplateTests
         Assert.Contains("{x:Static res:Strings.Ai_LinkPlaceholder}", text);
     }
 
+    [Fact]
+    public void InstanceLinkerDisplaysTheInstanceNameWhenSelected()
+    {
+        var path = Path.Combine(TestRepository.ProjectDirectory("Launcher.App"), "Views", "Ai", "AiPageView.xaml");
+        XNamespace presentation = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
+        XNamespace controls = "clr-namespace:Launcher.App.Controls";
+        var linker = XDocument.Load(path).Descendants(controls + "AnimatedComboBox")
+            .Single(combo => (string?)combo.Attribute("ItemsSource") == "{Binding LinkChoices}");
+        var selectedText = linker.Element(controls + "AnimatedComboBox.SelectionItemTemplate")!
+            .Descendants(presentation + "TextBlock").Single();
+        Assert.Equal("{Binding InstanceName}", (string?)selectedText.Attribute("Text"));
+        Assert.Equal("InstanceName", (string?)linker.Attribute("DisplayMemberPath"));
+    }
+
     // A bare ContentPresenter inside a DataTemplate renders the DataContext again and
     // re-applies the same implicit DataTemplate, overflowing the stack while rendering.
     [Fact]

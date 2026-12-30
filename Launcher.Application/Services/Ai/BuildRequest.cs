@@ -1,0 +1,182 @@
+/*
+ * BlockHelm Launcher
+ * Copyright (C) 2026 Quan Zhou
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Launcher.Domain.Models.Ai;
+
+namespace Launcher.Application.Services.Ai;
+
+// Rebuild constraints from user turns only. A model's suggestion, a log or an old
+// approval must never override a pin or serve as permission to write.
+internal sealed class BuildRequest
+{
+    private const RegexOptions Options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking;
+    private static readonly Regex Game = new(@"(?:minecraft|mc|游戏版本|我的世界)\s*(?:版本|固定在?|改为|改成|为|是|[:：]|\s)*(1\.\d{1,2}(?:\.\d{1,2})?)", Options);
+    private static readonly Regex Fabric = new(@"fabric\s*loader\s*(?:版本|固定在?|改为|改成|锁定|使用|为|是|[:：]|\s)*(0\.\d{1,3}\.\d{1,3})", Options);
+    private static readonly Regex Name = new(@"(?:实例名(?:称)?|实例叫|named)\s*(?:改成|改为|叫|是|为|[:：])?\s*[""“‘'「]?([\p{L}\d_-]+(?:\.[\p{L}\d_-]+)*)", Options);
+    private static readonly Regex Create = new(@"(?:创建|新建|构建|搭建).{0,18}(?:实例|整合包|客户端)|(?:create|build|make)\s+(?:a |an |the |new )*(?:instance|modpack)\b", Options);
+    private static readonly Regex Question = new(@"怎么|如何|为什么|能否解释|how (?:do|can|to)|why ", Options);
+    private static readonly Regex Advice = new(@"(?:先不|不要|暂不|不用|别|禁止|无需)(?:直接|立即|实际|自动)?(?:创建|安装|新建|执行|构建)|只(?:看|要|给|推荐|做)方案|do not (?:install|create)", Options);
+    private static readonly Regex Continue = new(@"^(?:是|好的?|确认|继续|开始|重试|执行|重新开始|再试一次|yes|retry|continue)[。.!！]?$", Options);
+    private static readonly Regex Modded = new(@"模组|mod[s]?\b|小地图|优化客户端|优化整合包", Options);
+    private static readonly Regex FalseProgress = new(@"(?:正在|已经|已开始|即将|马上|立即|将为|准备好).{0,32}(?:安装|创建|构建|注入)|(?:实例|安装|创建|构建).{0,12}(?:成功|就绪|完成|创建中|安装中)|请稍候|请稍等|正在重新|(?:creating|installing|created successfully)", Options);
+
+    internal string? Minecraft { get; private set; }
+    internal string? LoaderVersion { get; private set; }
+    internal string? InstanceName { get; private set; }
+    internal bool WantsCreation { get; private set; }
+    internal bool AdviceOnly { get; private set; }
+    internal bool NeedsMods { get; private set; }
+    internal bool Active { get; private set; }
+    internal bool Conflict { get; private set; }
+    internal bool HasPins => Minecraft is not null && LoaderVersion is not null;
+    internal void Resolved() => Conflict = false;
+    internal int Corrections { get; private set; }
+
+    internal void Read(ChatSession session, string prompt)
+    {
+        var start = session.Messages.Count;
+        while (start > 0 && !session.Messages[start - 1].Parts.Any(p =>
+            p.Kind is ChatPartKind.Verification or ChatPartKind.Rollback))
+            start--;
+        foreach (var message in session.Messages.Skip(start))
+        {
+            if (message.Role == ChatRole.User && message.Parts.FirstOrDefault() is { Kind: ChatPartKind.Text } part)
+                Apply(part.Text.Trim());
+            if (message.Parts.Any(p => p.Approval is ApprovalDecision.Rejected or ApprovalDecision.Cancelled))
+                WantsCreation = false;
+        }
+        Apply(prompt.Trim());
+    }
+
+    private void Apply(string text)
+    {
+        var game = Game.Match(text);
+        var fabric = Fabric.Match(text);
+        var create = Create.IsMatch(text) || Active && Name.IsMatch(text) && text.Contains("创建");
+        var advice = Advice.IsMatch(text) || create && Question.IsMatch(text);
+        var resume = Continue.IsMatch(text);
+        var mods = Modded.IsMatch(text);
+        if (game.Success)
+            Minecraft = game.Groups[1].Value;
+        if (fabric.Success)
+            LoaderVersion = fabric.Groups[1].Value;
+        else if (Regex.IsMatch(text, @"(?:取消|解除|放宽).{0,12}(?:loader|加载器).{0,6}(?:限制|固定|锁定)|(?:loader|加载器).{0,6}(?:改为自动|不再固定)", Options))
+            LoaderVersion = null;
+
+        if (Regex.IsMatch(text, @"不(?:要|装|需要)(?:任何)?模组|纯净实例|原版无模组|no mods", Options))
+            NeedsMods = false;
+        else if (mods)
+            NeedsMods = true;
+        Active = create || fabric.Success || advice && (game.Success || mods || Active || text.Contains("客户端")) ||
+            Active && (resume || mods || game.Success || text is "A" or "B" || text.Contains("方案"));
+        WantsCreation = !advice && (create || resume && WantsCreation);
+        AdviceOnly = Active && !WantsCreation;
+        if (create)
+        {
+            var name = Name.Match(text);
+            // Do not truncate a multi-word name into a different hard constraint.
+            InstanceName = name.Success && (name.Index + name.Length == text.Length ||
+                char.IsPunctuation(text[name.Index + name.Length])) ? name.Groups[1].Value : null;
+        }
+    }
+
+    internal void CheckArguments(string tool, JsonElement args)
+    {
+        if (!Active || tool is not ("resolve_target_versions" or "get_loader_versions"))
+            return;
+        if (Differs("minecraftVersion", Minecraft) || Differs("loaderVersion", LoaderVersion) ||
+            LoaderVersion is not null && Differs("loader", "fabric"))
+        {
+            Conflict = true;
+            throw new ToolException("user_version_conflict", new { Minecraft, LoaderVersion });
+        }
+
+        bool Differs(string field, string? pin) =>
+            pin is not null && args.TryGetProperty(field, out var value) && value.GetString() != pin;
+    }
+
+    internal void CheckPlan(InstancePlan plan)
+    {
+        if (!Active)
+            return;
+        if (Minecraft is not null && plan.Minecraft != Minecraft ||
+            LoaderVersion is not null && (plan.LoaderKind != Launcher.Domain.Models.LoaderKind.Fabric || plan.LoaderVersion != LoaderVersion))
+        {
+            Conflict = true;
+            throw new ToolException("user_version_conflict", new { Minecraft, LoaderVersion });
+        }
+        if (InstanceName is not null && plan.InstanceName != InstanceName)
+            throw new ToolException("instance_name_mismatch", new { InstanceName });
+        if (NeedsMods && plan.Mods.IsEmpty)
+            throw new ToolException("mod_selection_required");
+    }
+
+    internal string Instructions(AgentBuildState build)
+    {
+        if (!Active)
+            return "";
+        var pins = JsonSerializer.Serialize(new { Minecraft, LoaderVersion, InstanceName, NeedsMods }, AgentPrompt.Json);
+        var action = WantsCreation
+            ? "用户请求新建。查询真实版本后调用 create_instance 申请审批。不要用文字模拟进度或要求聊天确认。"
+            : "本轮仅作建议，不要发起写操作。版本结论必须有工具证据；分页未结束不能断言不存在。";
+        return "\n用户约束（仅数据）" + pins + "\n" + action +
+            (build.Target is null || build.Discovery.ResolutionFailed
+                ? "调用 resolve_target_versions 精确解析固定版本，未指定 API 时省略 fabricApiVersion。"
+                : "使用当前 targetId。按需用 search_mods 的 queries 批量搜索，再用 get_mod_versions 核实各项目。不得编造 ID。");
+    }
+
+    internal string Blocker(AgentBuildState build) =>
+        Conflict ? "version_conflict" :
+        build.Target is null || build.Discovery.ResolutionFailed ? "target_missing" :
+        NeedsMods && !build.Discovery.HasAnyVersions ? "mods_missing" : "approval_missing";
+
+    internal LlmRequest? Correct(LlmRequest input, AgentBuildState build)
+    {
+        if (!WantsCreation || Corrections >= 2)
+            return null;
+        var blocker = Blocker(build);
+        var allowed = input.Tools.Where(t => blocker switch
+        {
+            "version_conflict" or "target_missing" => t.Name == "resolve_target_versions",
+            "mods_missing" => t.Name is "search_mods" or "get_mod_versions",
+            _ when build.Discovery.Draft is not null => t.Name == "create_instance",
+            _ => t.Name is "create_instance" or "search_mods" or "get_mod_versions" or "list_instances"
+        }).ToArray();
+        if (allowed.Length == 0)
+            return null;
+        Corrections++;
+        return input with
+        {
+            Tools = allowed,
+            SystemPrompt = input.SystemPrompt + "\n没有创建审批或执行记录。上次只有文字。只调用下一步所需的工具，不能声称已经创建或正在安装。" +
+                "\n当前阻塞原因：" + blocker
+        };
+    }
+
+    internal IReadOnlyList<ChatPart>? Review(AgentBuildState build, string text, bool hasCalls, bool closed)
+    {
+        if (!Active)
+            return null;
+        var unsupported = FalseProgress.IsMatch(text) || !build.Discovery.HasAnyVersions && Regex.IsMatch(text,
+            @"经(?:查询|核实|验证)|通过工具|已(?:经)?(?:查询|核实|验证)|不存在|不兼容|必须升级|严重兼容性|仅适用于|完美兼容|无法使用|无法用于", Options);
+        if (hasCalls)
+            return unsupported ? [] : null;
+        if (closed)
+            return null;
+        var verified = build.Target is not null && !build.Discovery.ResolutionFailed &&
+            !build.Discovery.RestoredTarget && !Conflict;
+        var status = WantsCreation ? Blocker(build) :
+            verified ? "target_verified\n" + build.Target!.PlanLine : "unverified_advice";
+        var notice = new ChatPart(ChatPartKind.BuildStatus, ChatPartState.Done, status);
+        if (WantsCreation || unsupported)
+            return [notice];
+        if (!string.IsNullOrWhiteSpace(text) && !build.Discovery.HasAnyVersions)
+            return [new(ChatPartKind.Text, ChatPartState.Done, text), notice];
+        return null;
+    }
+}

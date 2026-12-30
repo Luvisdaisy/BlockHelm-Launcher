@@ -8,7 +8,7 @@ namespace Launcher.Domain.Models.Ai;
 
 public enum ChatRole { User, Assistant, Tool }
 
-public enum ChatPartKind { Text, ToolExecution, Approval, ToolCall, Rollback, Verification }
+public enum ChatPartKind { Text, ToolExecution, Approval, ToolCall, Rollback, Verification, BuildStatus }
 
 public enum ChatPartState { Pending, Streaming, Done, Error }
 

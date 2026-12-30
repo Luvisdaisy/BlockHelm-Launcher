@@ -12,6 +12,7 @@ namespace Launcher.Application.Services.Ai;
 
 internal sealed class AgentBuildState(AgentTaskLifetime lifetime)
 {
+    internal BuildRequest Request { get; } = new();
     internal MinecraftVersionInfo[]? Games { get; set; }
     internal Dictionary<(string Game, LoaderKind Loader), IReadOnlyList<LoaderVersionInfo>> Loaders { get; } = [];
     internal Dictionary<string, ModrinthVersionInfo[]> FabricApis { get; } = new(StringComparer.Ordinal);

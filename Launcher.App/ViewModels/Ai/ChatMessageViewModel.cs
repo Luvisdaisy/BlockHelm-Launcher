@@ -179,9 +179,32 @@ public sealed partial class ChatPartViewModel(ToolGroupViewModel? toolGroup = nu
         StopFlushTimer();
         pending = null;
         Kind = snapshot.Kind;
-        Text = snapshot.Kind == ChatPartKind.Text ? snapshot.Text : string.Empty;
+        Text = snapshot.Kind switch
+        {
+            ChatPartKind.Text => snapshot.Text,
+            ChatPartKind.BuildStatus => BuildStatusText(snapshot.Text),
+            _ => string.Empty
+        };
         State = snapshot.State;
         Status = StatusFor(snapshot);
+    }
+
+    private static string BuildStatusText(string text)
+    {
+        var lines = text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var message = lines.FirstOrDefault() switch
+        {
+            "target_missing" => Strings.Ai_BuildTargetMissing,
+            "version_conflict" => Strings.Ai_BuildVersionConflict,
+            "mods_missing" => Strings.Ai_BuildModsMissing,
+            "approval_missing" => Strings.Ai_BuildApprovalMissing,
+            "linked_instance" => Strings.Ai_BuildLinkedInstance,
+            "unverified_advice" => Strings.Ai_BuildUnverifiedAdvice,
+            "target_verified" => Strings.Ai_BuildTargetVerified,
+            _ => Strings.Ai_BuildUnverifiedAdvice
+        };
+        return lines is ["target_verified", var version, ..]
+            ? message + Environment.NewLine + version : message;
     }
 
     private static string StatusFor(ChatPart part) => part.Kind switch

@@ -295,6 +295,13 @@
   <data name="Ai_Unverified" xml:space="preserve"><value>未完成安装校验，本次操作未成功。</value></data>
   <data name="Ai_RolledBack" xml:space="preserve"><value>已回滚本次新建的实例「{0}」。</value></data>
   <data name="Ai_RollbackFailed" xml:space="preserve"><value>需人工处理：无法安全回滚「{0}」。请在实例列表中核对残留内容，确认无误后再手动清理。</value></data>
+  <data name="Ai_BuildTargetMissing" xml:space="preserve"><value>尚未核实目标版本，本次未创建实例或安装模组。请指定 Minecraft 和加载器版本，并先查询确认。</value></data>
+  <data name="Ai_BuildVersionConflict" xml:space="preserve"><value>方案参数与您固定的版本冲突，本次未创建实例或安装模组。请核对固定版本并重新生成方案。</value></data>
+  <data name="Ai_BuildModsMissing" xml:space="preserve"><value>尚未查询确认所选模组版本，本次未创建实例或安装模组。请先查询模组版本再生成方案。</value></data>
+  <data name="Ai_BuildApprovalMissing" xml:space="preserve"><value>尚未申请创建审批，本次未创建实例或安装模组。请先生成方案并申请审批。</value></data>
+  <data name="Ai_BuildLinkedInstance" xml:space="preserve"><value>当前任务已关联实例，本次未创建新实例或安装模组。请先取消关联，再创建新实例。</value></data>
+  <data name="Ai_BuildUnverifiedAdvice" xml:space="preserve"><value>工具证据不足，这些建议仅供参考，不能视为已核实的版本。</value></data>
+  <data name="Ai_BuildTargetVerified" xml:space="preserve"><value>仅目标版本已核实，模组兼容性尚未核实。此状态不代表已开始安装。</value></data>
   <data name="Ai_VerifiedFiles" xml:space="preserve"><value>安装已核验。实例及已启用的模组文件如下</value></data>
   <data name="Ai_ReadVersions" xml:space="preserve"><value>解析目标版本</value></data>
   <data name="Ai_ListMinecraftVersions" xml:space="preserve"><value>查询 Minecraft 版本</value></data>

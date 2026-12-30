@@ -791,6 +791,13 @@
   <data name="Ai_Unverified" xml:space="preserve"><value>インストールを検証できなかったため、処理は完了していません。</value></data>
   <data name="Ai_RolledBack" xml:space="preserve"><value>新規インスタンス「{0}」をロールバックしました。</value></data>
   <data name="Ai_RollbackFailed" xml:space="preserve"><value>手動での対応が必要です。「{0}」を安全に削除できませんでした。インスタンス一覧で残ったファイルを確認してから、必要に応じて削除してください。</value></data>
+  <data name="Ai_BuildTargetMissing" xml:space="preserve"><value>対象バージョンは未確認です。今回はインスタンスの作成や Mod のインストールは行われていません。Minecraft とローダーのバージョンを指定し、先に照会してください。</value></data>
+  <data name="Ai_BuildVersionConflict" xml:space="preserve"><value>計画のパラメーターが固定したバージョンと競合しています。今回はインスタンスの作成や Mod のインストールは行われていません。固定バージョンを確認し、計画を再生成してください。</value></data>
+  <data name="Ai_BuildModsMissing" xml:space="preserve"><value>選択した Mod のバージョンは照会で確認されていません。今回はインスタンスの作成や Mod のインストールは行われていません。先に Mod のバージョンを照会してください。</value></data>
+  <data name="Ai_BuildApprovalMissing" xml:space="preserve"><value>作成の承認は申請されていません。今回はインスタンスの作成や Mod のインストールは行われていません。先に計画を生成して承認を申請してください。</value></data>
+  <data name="Ai_BuildLinkedInstance" xml:space="preserve"><value>現在のタスクはインスタンスに関連付けられています。今回は新しいインスタンスの作成や Mod のインストールは行われていません。関連付けを解除してから新しいインスタンスを作成してください。</value></data>
+  <data name="Ai_BuildUnverifiedAdvice" xml:space="preserve"><value>ツールによる根拠が不足しています。これらの提案は参考情報であり、確認済みのバージョンとして扱うことはできません。</value></data>
+  <data name="Ai_BuildTargetVerified" xml:space="preserve"><value>確認済みなのは対象バージョンのみです。Mod の互換性は未確認です。この状態はインストールの開始を示すものではありません。</value></data>
   <data name="Ai_VerifiedFiles" xml:space="preserve"><value>インストールを確認しました。インスタンスと有効な Mod ファイルの一覧です。</value></data>
   <data name="Ai_ReadVersions" xml:space="preserve"><value>対象バージョンを確定</value></data>
   <data name="Ai_ListMinecraftVersions" xml:space="preserve"><value>Minecraft のバージョンを検索</value></data>

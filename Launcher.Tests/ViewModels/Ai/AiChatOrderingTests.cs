@@ -10,6 +10,21 @@ namespace Launcher.Tests.ViewModels.Ai;
 public sealed class AiChatOrderingTests
 {
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void BuildNoticeSurvivesHistorySettlementWithoutLeakingProtocolCodes(bool advice)
+    {
+        var status = new ChatPart(ChatPartKind.BuildStatus, ChatPartState.Done,
+            advice ? "target_verified\nMinecraft 1.20.1 · Fabric 0.16.0" : "approval_missing");
+        var final = (advice ? Message(ChatRole.Assistant, Text("Alpha"), status) :
+            Message(ChatRole.Assistant, status)) with { IsFinal = true };
+        var turn = Assert.IsType<ChatTurnViewModel>(AiChatViewModel.Arrange([final]).Single());
+        Assert.Equal(advice ? "Alpha" : "", turn.Conclusion);
+        Assert.Equal(advice ? Strings.Ai_BuildTargetVerified + Environment.NewLine + "Minecraft 1.20.1 · Fabric 0.16.0" :
+            Strings.Ai_BuildApprovalMissing, turn.Notice);
+    }
+
+    [Theory]
     [InlineData("""{"query":"Sodium","token":"private"}""", "Sodium")]
     [InlineData("""{"query":"access_token=private"}""", null)]
     [InlineData("""{"query":{"token":"private"}}""", null)]

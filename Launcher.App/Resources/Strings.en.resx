@@ -791,6 +791,13 @@
   <data name="Ai_Unverified" xml:space="preserve"><value>Installation was not verified. The operation did not complete.</value></data>
   <data name="Ai_RolledBack" xml:space="preserve"><value>Rolled back the new instance “{0}”.</value></data>
   <data name="Ai_RollbackFailed" xml:space="preserve"><value>Manual action required. Could not safely roll back “{0}”. Check the instance list and review any remaining files before removing them.</value></data>
+  <data name="Ai_BuildTargetMissing" xml:space="preserve"><value>The target versions have not been verified. No instance was created or mods installed this time. Specify the Minecraft and loader versions and query them first.</value></data>
+  <data name="Ai_BuildVersionConflict" xml:space="preserve"><value>The plan parameters conflict with your pinned versions. No instance was created or mods installed this time. Check the pinned versions and generate a new plan.</value></data>
+  <data name="Ai_BuildModsMissing" xml:space="preserve"><value>The selected mod versions have not been confirmed by a query. No instance was created or mods installed this time. Query mod versions before generating a plan.</value></data>
+  <data name="Ai_BuildApprovalMissing" xml:space="preserve"><value>Creation approval was not requested. No instance was created or mods installed this time. Generate a plan and request approval first.</value></data>
+  <data name="Ai_BuildLinkedInstance" xml:space="preserve"><value>This task is linked to an instance. No new instance was created or mods installed this time. Unlink it before creating a new instance.</value></data>
+  <data name="Ai_BuildUnverifiedAdvice" xml:space="preserve"><value>Tool evidence is insufficient. These suggestions are for reference only and should not be treated as verified versions.</value></data>
+  <data name="Ai_BuildTargetVerified" xml:space="preserve"><value>Only the target versions have been verified. Mod compatibility remains unverified. This does not mean installation has started.</value></data>
   <data name="Ai_VerifiedFiles" xml:space="preserve"><value>Installation verified. The instance and its enabled mod files are listed below.</value></data>
   <data name="Ai_ReadVersions" xml:space="preserve"><value>Resolve target versions</value></data>
   <data name="Ai_ListMinecraftVersions" xml:space="preserve"><value>List Minecraft versions</value></data>

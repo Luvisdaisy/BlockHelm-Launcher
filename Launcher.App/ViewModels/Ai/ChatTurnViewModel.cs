@@ -75,7 +75,7 @@ public sealed partial class ChatTurnViewModel : ChatMessageViewModel
         Apply(snapshot, decide, deduplicate: hasCalls);
         if (snapshot.Role == ChatRole.Tool || hasCalls)
             lastReply = null;
-        else if (snapshot.Parts[0].Kind is ChatPartKind.Text or ChatPartKind.Verification)
+        else if (snapshot.Parts[0].Kind is ChatPartKind.Text or ChatPartKind.Verification or ChatPartKind.BuildStatus)
         {
             lastReply = Find(snapshot.Id, 0);
             if (Parts.Count == 2 && lastReply?.State == ChatPartState.Pending)
@@ -94,14 +94,21 @@ public sealed partial class ChatTurnViewModel : ChatMessageViewModel
 
         var reply = final is null ? lastReply : Find(final.Id, 0);
         var notices = new List<string>();
+        // Host status can follow the model's final text in the same message.
+        // Keep it visible after collapsing the process, including on session replay.
+        var buildStatuses = Parts.Where(p => p.Kind == ChatPartKind.BuildStatus).ToArray();
+        notices.AddRange(buildStatuses.Select(p => p.Text).Where(text => text.Length > 0).Distinct());
         if (reply is not null)
         {
             reply.Flush();
-            Conclusion = reply.Text;
+            if (reply.Kind != ChatPartKind.BuildStatus)
+                Conclusion = reply.Text;
             if (reply.State != ChatPartState.Pending && reply.Status.Length > 0)
                 notices.Add(reply.Status);
             Parts.Remove(reply);
         }
+        foreach (var status in buildStatuses)
+            Parts.Remove(status);
         if (error != ChatError.None && !notices.Contains(ChatPartViewModel.Describe(error)))
             notices.Add(ChatPartViewModel.Describe(error));
 

@@ -365,6 +365,13 @@ public static class Strings
     public static string Ai_Unverified => Get(nameof(Ai_Unverified));
     public static string Ai_RolledBack => Get(nameof(Ai_RolledBack));
     public static string Ai_RollbackFailed => Get(nameof(Ai_RollbackFailed));
+    public static string Ai_BuildTargetMissing => Get(nameof(Ai_BuildTargetMissing));
+    public static string Ai_BuildVersionConflict => Get(nameof(Ai_BuildVersionConflict));
+    public static string Ai_BuildModsMissing => Get(nameof(Ai_BuildModsMissing));
+    public static string Ai_BuildApprovalMissing => Get(nameof(Ai_BuildApprovalMissing));
+    public static string Ai_BuildLinkedInstance => Get(nameof(Ai_BuildLinkedInstance));
+    public static string Ai_BuildUnverifiedAdvice => Get(nameof(Ai_BuildUnverifiedAdvice));
+    public static string Ai_BuildTargetVerified => Get(nameof(Ai_BuildTargetVerified));
     public static string Ai_VerifiedFiles => Get(nameof(Ai_VerifiedFiles));
     public static string Ai_ReadVersions => Get(nameof(Ai_ReadVersions));
     public static string Ai_ListMinecraftVersions => Get(nameof(Ai_ListMinecraftVersions));
