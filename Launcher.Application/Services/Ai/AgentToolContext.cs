@@ -7,6 +7,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Launcher.Domain.Models;
+using Launcher.Domain.Models.Ai;
 
 namespace Launcher.Application.Services.Ai;
 
@@ -39,13 +40,15 @@ public sealed class AgentToolContext
     internal MinecraftVersionInfo[]? Games { get; set; }
     internal Dictionary<(string Game, LoaderKind Loader), IReadOnlyList<LoaderVersionInfo>> Loaders { get; } = [];
     internal Dictionary<string, ModrinthVersionInfo[]> FabricApis { get; } = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, ResolvedTarget> targets = new(StringComparer.Ordinal);
-    private string? activeTargetId;
-    internal ResolvedTarget? Target => activeTargetId is null ? null : targets.GetValueOrDefault(activeTargetId);
+    internal AgentDiscovery Discovery { get; } = new();
+    internal ResolvedTarget? Target => Discovery.Target;
+    internal Dictionary<string, ResourceProject> Projects => Discovery.Projects;
+    internal Dictionary<string, ModChoice> Choices => Discovery.Choices;
     internal IReadOnlyList<GameInstance>? Instances { get; set; }
-    internal Dictionary<string, ResourceProject> Projects { get; } = new(StringComparer.Ordinal);
-    internal Dictionary<string, ModChoice> Choices { get; } = new(StringComparer.Ordinal);
-    internal Dictionary<string, ModChoice> Plan { get; } = new(StringComparer.Ordinal);
+    internal PreparedBuild? Prepared { get; set; }
+    internal PreparedBuild? Approved { get; private set; }
+    internal IReadOnlyDictionary<string, ModChoice> Plan => Approved?.Choices ?? EmptyPlan;
+    private static readonly IReadOnlyDictionary<string, ModChoice> EmptyPlan = new Dictionary<string, ModChoice>();
     internal HashSet<string> Installed { get; } = new(StringComparer.Ordinal);
     internal IEnumerable<string> RemainingVersionIds => Plan.Keys.Except(Installed);
     internal HashSet<string> ExpectedFiles { get; } = new(StringComparer.OrdinalIgnoreCase);
@@ -53,40 +56,43 @@ public sealed class AgentToolContext
     internal Func<Task<bool>>? Rollback { get; set; }
     internal Func<Task<ToolEffect>>? InspectPartialEffect { get; set; }
     internal bool Verified { get; set; }
-    internal VisiblePlan? ProposedPlan { get; private set; }
+    internal VisiblePlan? ProposedPlan => Discovery.ProposedPlan;
     internal bool PlanFollowUp { get; set; }
     internal bool Closed { get; set; }
     internal string? RollbackStatus { get; set; }
     internal string? RollbackReason { get; set; }
 
-    internal void ClearTarget()
+    internal void ApproveBuild(InstancePlan snapshot)
     {
-        activeTargetId = null;
-        Projects.Clear();
-        Choices.Clear();
-        ProposedPlan = null;
-        PlanFollowUp = false;
+        if (Closed || Verified || Created is not null || Approved is not null || Prepared is null)
+            throw new ToolException("approved_plan_only");
+        Prepared.Validate(snapshot, Target);
+        Approved = Prepared;
     }
 
-    internal ResolvedTarget ActivateTarget(string game, LoaderKind loader, string? version, ModrinthVersionInfo? api)
+    internal PreparedBuild RequireGrant(LauncherSettings settings)
     {
-        activeTargetId = $"t{targets.Count + 1}";
-        return targets[activeTargetId] = new(activeTargetId, game, loader, version, api);
+        if (Closed || Verified || Approved is null || Prepared is null)
+            throw new ToolException("approved_plan_only");
+        Approved.Validate(Prepared.Snapshot, Target);
+        Approved.CheckScope(settings);
+        return Approved;
     }
 
-    // Match the whole target line, ignoring Markdown emphasis and decorative symbols.
-    // A version prefix or a Minecraft ID embedded in a mod/API version, instance name
-    // or earlier plan is not evidence that this target was presented.
+    internal ModChoice ApprovedMod(string instanceName, string versionId)
+    {
+        if (Closed || Verified || Created is null || Created.Name != instanceName ||
+            Approved?.Snapshot.InstanceName != instanceName || !Plan.TryGetValue(versionId, out var choice))
+            throw new ToolException("version_not_in_approved_plan");
+        if (Installed.Contains(versionId))
+            throw new ToolException("already_installed");
+        return choice;
+    }
+
     internal bool HasVersions(string text) => Target is { } target &&
         VisiblePlanMatcher.HasTargetLine(text, target.PlanLine);
 
-    internal void RecordPlan(string text)
-    {
-        // Tool-only replies and unrelated prose must not discard a plan the user already saw.
-        if (string.IsNullOrWhiteSpace(text) || Instances is null || !HasVersions(text))
-            return;
-        ProposedPlan = new(Target!.TargetId, text);
-    }
+    internal void RecordPlan(string text) => Discovery.RecordPlan(text);
 
     internal IReadOnlyList<AgentToolDefinition> Available(IReadOnlyList<AgentToolDefinition> tools)
     {
@@ -107,14 +113,15 @@ public sealed class AgentToolContext
             }).ToArray();
         }
         if (PlanFollowUp)
-            return tools.Where(t => t.Name == "create_instance").ToArray();
+            return tools.Where(t => t.Name == (Instances is null ? "list_instances" : "create_instance")).ToArray();
         return tools.Where(t => t.Name switch
         {
             "list_minecraft_versions" or "get_loader_versions" or "resolve_target_versions" or "list_instances" => true,
             "get_instance_mods" => Instances is not null,
             "search_mods" => Target is { LoaderKind: not LoaderKind.Vanilla },
             "get_mod_versions" => Projects.Count > 0,
-            "create_instance" => Target is not null && Instances is not null,
+            "prepare_instance" => Target is not null && !Discovery.ResolutionFailed,
+            "create_instance" => Target is not null && Instances is not null && !Discovery.ResolutionFailed,
             _ => false
         }).ToArray();
     }
@@ -125,7 +132,11 @@ public sealed class AgentToolContext
             return string.Empty;
         var state = new
         {
-            target = target.Details,
+            target = target.Details, Discovery.ResolutionFailed,
+            draft = Created is null && Discovery.Draft is { } draft ? new
+            {
+                draft.PlanId, draft.InstanceName, versionIds = draft.Mods.Select(m => m.VersionId)
+            } : null,
             instance = Created?.Name, Verified, RollbackStatus, RollbackReason,
             manualActionRequired = RollbackStatus == "rollback_failed",
             remainingVersionIds = Closed ? [] : RemainingVersionIds,
@@ -134,11 +145,9 @@ public sealed class AgentToolContext
                 title = AgentPrompt.Limit(c.Project.Title, 60), c.Version.VersionId, c.Version.VersionNumber,
                 installed = RollbackStatus != "rolled_back" && Installed.Contains(c.Version.VersionId)
             }),
-            candidates = Created is null ? Choices.Values.OrderByDescending(c => c.Version.PublishedAt)
-                .DistinctBy(c => c.Project.ProjectId).Select(c => new
-            {
-                title = AgentPrompt.Limit(c.Project.Title, 60), c.Version.VersionId, c.Version.VersionNumber, c.Version.VersionType
-            }) : null
+            candidates = Created is null ? Discovery.Candidates() : null,
+            projects = Created is null ? Projects.Values.Where(p => !Discovery.HasVersion(p.ProjectId))
+                .TakeLast(24).Select(p => new { p.ProjectId, title = AgentPrompt.Limit(p.Title, 60) }) : null
         };
         var instruction = (Closed, Verified, Created, Instances) switch
         {
@@ -150,6 +159,7 @@ public sealed class AgentToolContext
             (_, true, _, _) => "已核验，按 target.planLine 和 approvedMods 的精确版本汇报实际结果。",
             (_, _, not null, _) => Installed.Count < Plan.Count
                 ? "仅以 approvedMods 为准，忽略早先方案。逐个调用 install_mod 安装 remainingVersionIds 中的版本。" : "调用 get_instance_mods 校验。",
+            _ when Discovery.ResolutionFailed => "上次解析失败。已保留旧目标供参考，必须明确重新解析成功后才能请求审批。",
             (_, _, _, null) => "创建前必须先调用 list_instances 查重。",
             _ when PlanFollowUp => "已经向用户显示方案。若原始请求明确要求创建实例，现在只调用 create_instance 请求用户审批。versionIds 只放方案中的模组 versionId，禁止包含 Minecraft、加载器和已选 API。若只要求建议，不执行操作。",
             _ => "仅在用户要求创建时，查完所需模组后先输出文字方案并调用 create_instance 触发审批卡。"

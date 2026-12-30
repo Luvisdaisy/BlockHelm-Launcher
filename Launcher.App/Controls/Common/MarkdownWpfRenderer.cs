@@ -62,12 +62,11 @@ internal static class MarkdownWpfRenderer
             var previous = index < target.Children.Count ? target.Children[index] : null;
             UIElement? element = block switch
             {
-                HeadingBlock heading => CreateHeading(heading, linkCommand, state, depth),
-                ParagraphBlock paragraph => CreateParagraph(paragraph, linkCommand, state, depth),
-                ListBlock list => CreateList(list, linkCommand, state, depth),
-                QuoteBlock quote => CreateQuote(quote, linkCommand, state, depth),
+                HeadingBlock or ParagraphBlock => RenderText((LeafBlock)block, linkCommand, state, depth, previous as TextBlock),
+                ListBlock list => CreateList(list, linkCommand, state, depth, previous as StackPanel),
+                QuoteBlock quote => CreateQuote(quote, linkCommand, state, depth, previous as Border),
                 MarkdownTable table => CreateTable(table, linkCommand, state, depth, previous as Border),
-                ThematicBreakBlock => CreateThematicBreak(),
+                ThematicBreakBlock => previous is Border { Child: null } ? previous : CreateThematicBreak(),
                 CodeBlock code => CreateCodeBlock(code, state.CopyCodeCommand, previous as Border),
                 LeafBlock leaf when leaf.Lines.Count > 0 => CreateFallback(leaf),
                 _ => null
@@ -95,31 +94,31 @@ internal static class MarkdownWpfRenderer
         return block;
     }
 
-    private static TextBlock CreateHeading(
-        HeadingBlock heading,
+    private static TextBlock RenderText(
+        LeafBlock leaf,
         ICommand? linkCommand,
         RenderState state,
-        int depth)
+        int depth,
+        TextBlock? previous)
     {
-        var sizes = new[] { 24d, 20d, 17d, 15d, 14d, 14d };
-        var block = CreateBodyTextBlock();
-        block.FontSize = sizes[Math.Clamp(heading.Level, 1, 6) - 1];
-        block.FontWeight = heading.Level <= 3 ? FontWeights.SemiBold : FontWeights.Medium;
-        block.LineHeight = block.FontSize + 8;
-        block.Margin = new Thickness(0, heading.Level == 1 ? 0 : 8, 0, 8);
-        AddInlines(block.Inlines, heading.Inline, linkCommand, state, depth + 1);
-        return block;
-    }
-
-    private static TextBlock CreateParagraph(
-        ParagraphBlock paragraph,
-        ICommand? linkCommand,
-        RenderState state,
-        int depth)
-    {
-        var block = CreateBodyTextBlock();
-        block.Margin = new Thickness(0, 0, 0, 9);
-        AddInlines(block.Inlines, paragraph.Inline, linkCommand, state, depth + 1);
+        var block = previous ?? CreateBodyTextBlock();
+        // Appended markup can change emphasis, links, or even a paragraph into a heading.
+        block.Inlines.Clear();
+        if (leaf is HeadingBlock heading)
+        {
+            block.FontSize = heading.Level switch { 1 => 24, 2 => 20, 3 => 17, 4 => 15, _ => 14 };
+            block.FontWeight = heading.Level <= 3 ? FontWeights.SemiBold : FontWeights.Medium;
+            block.LineHeight = block.FontSize + 8;
+            block.Margin = new Thickness(0, heading.Level == 1 ? 0 : 8, 0, 8);
+        }
+        else
+        {
+            block.FontSize = 14;
+            block.LineHeight = 21;
+            block.ClearValue(TextBlock.FontWeightProperty);
+            block.Margin = new Thickness(0, 0, 0, 9);
+        }
+        AddInlines(block.Inlines, leaf.Inline, linkCommand, state, depth + 1);
         return block;
     }
 
@@ -127,9 +126,12 @@ internal static class MarkdownWpfRenderer
         ListBlock list,
         ICommand? linkCommand,
         RenderState state,
-        int depth)
+        int depth,
+        StackPanel? previous)
     {
-        var panel = new StackPanel { Margin = new Thickness(depth == 0 ? 0 : 10, 0, 0, 8) };
+        var panel = previous ?? new StackPanel();
+        panel.Margin = new Thickness(depth == 0 ? 0 : 10, 0, 0, 8);
+        var rowIndex = 0;
         var index = list.IsOrdered && int.TryParse(list.OrderedStart, out var orderedStart)
             ? orderedStart
             : 1;
@@ -138,23 +140,28 @@ internal static class MarkdownWpfRenderer
             if (child is not ListItemBlock item)
                 continue;
 
-            var row = new Grid { Margin = new Thickness(0, 0, 0, 3) };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-
-            var marker = CreateBodyTextBlock();
-            marker.Text = list.IsOrdered ? $"{index}{list.OrderedDelimiter}" : "•";
-            marker.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Text.Secondary");
-            row.Children.Add(marker);
-
-            var content = new StackPanel();
-            Grid.SetColumn(content, 1);
+            if (rowIndex == panel.Children.Count)
+            {
+                var row = new Grid { Margin = new Thickness(0, 0, 0, 3) };
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                var marker = CreateBodyTextBlock();
+                marker.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Text.Secondary");
+                row.Children.Add(marker);
+                var body = new StackPanel();
+                Grid.SetColumn(body, 1);
+                row.Children.Add(body);
+                panel.Children.Add(row);
+            }
+            var cells = ((Grid)panel.Children[rowIndex++]).Children;
+            ((TextBlock)cells[0]).Text = list.IsOrdered ? $"{index}{list.OrderedDelimiter}" : "•";
+            var content = (StackPanel)cells[1];
             RenderBlocks(item, content, linkCommand, state, depth + 1);
             TrimTrailingMargin(content);
-            row.Children.Add(content);
-            panel.Children.Add(row);
             index++;
         }
+        if (rowIndex < panel.Children.Count)
+            panel.Children.RemoveRange(rowIndex, panel.Children.Count - rowIndex);
 
         return panel;
     }
@@ -172,8 +179,14 @@ internal static class MarkdownWpfRenderer
         QuoteBlock quote,
         ICommand? linkCommand,
         RenderState state,
-        int depth)
+        int depth,
+        Border? previous)
     {
+        if (previous?.Child is StackPanel existing)
+        {
+            RenderBlocks(quote, existing, linkCommand, state, depth + 1);
+            return previous;
+        }
         var content = new StackPanel();
         RenderBlocks(quote, content, linkCommand, state, depth + 1);
         var border = new Border

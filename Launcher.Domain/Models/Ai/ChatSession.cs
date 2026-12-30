@@ -33,7 +33,7 @@ public sealed record ChatMessage(
     Guid? ParentId,
     DateTimeOffset Timestamp,
     ChatRole Role,
-    IReadOnlyList<ChatPart> Parts, TokenUsage? Usage = null);
+    IReadOnlyList<ChatPart> Parts, TokenUsage? Usage = null, bool IsFinal = false, long? ElapsedMs = null);
 
 public sealed record ChatSessionSummary(Guid Id, string Title, DateTimeOffset UpdatedAt);
 

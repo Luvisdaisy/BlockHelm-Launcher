@@ -778,6 +778,12 @@
   <data name="Ai_SuggestMemory" xml:space="preserve"><value>How much memory should I give a modpack?</value></data>
   <data name="Ai_SuggestWorld" xml:space="preserve"><value>How do I back up a world before updating?</value></data>
   <data name="Ai_Scope" xml:space="preserve"><value>Review the plan before approving changes. On cancellation or failure, Blocker tries to remove only the newly created instance.</value></data>
+  <data name="Ai_ProcessingSeconds" xml:space="preserve"><value>Working for {0}s</value></data>
+  <data name="Ai_CompletedSeconds" xml:space="preserve"><value>Completed in {0}s</value></data>
+  <data name="Ai_ExpandProcess" xml:space="preserve"><value>Expand process</value></data>
+  <data name="Ai_CollapseProcess" xml:space="preserve"><value>Collapse process</value></data>
+  <data name="Ai_GeneratingReply" xml:space="preserve"><value>Generating reply…</value></data>
+  <data name="Ai_ThoughtProcess" xml:space="preserve"><value>Thinking</value></data>
   <data name="Ai_Thinking" xml:space="preserve"><value>Thinking…</value></data>
   <data name="Ai_ReasoningOnly" xml:space="preserve"><value>No final answer was returned. Retry or change models.</value></data>
   <data name="Ai_StepLimit" xml:space="preserve"><value>Step limit reached. Try a smaller task.</value></data>
@@ -793,15 +799,14 @@
   <data name="Ai_SearchMods" xml:space="preserve"><value>Search mods</value></data>
   <data name="Ai_ReadModVersions" xml:space="preserve"><value>Find compatible releases</value></data>
   <data name="Ai_ReadMods" xml:space="preserve"><value>Check installed mods</value></data>
+  <data name="Ai_PrepareInstance" xml:space="preserve"><value>Save build draft</value></data>
+  <data name="Ai_PlanReference" xml:space="preserve"><value>Plan {0} · Hash {1}</value></data>
   <data name="Ai_CreateInstance" xml:space="preserve"><value>Create game instance</value></data>
   <data name="Ai_InstallMod" xml:space="preserve"><value>Install mod and requirements</value></data>
   <data name="Ai_UnknownTool" xml:space="preserve"><value>Unknown tool</value></data>
   <data name="Ai_Approval" xml:space="preserve"><value>Approval needed</value></data>
-  <data name="Ai_AllowOnce" xml:space="preserve"><value>Allow once</value></data>
-  <data name="Ai_AllowSession" xml:space="preserve"><value>Always allow this tool in this chat</value></data>
+  <data name="Ai_AllowBuild" xml:space="preserve"><value>Allow build</value></data>
   <data name="Ai_Deny" xml:space="preserve"><value>Reject</value></data>
-  <data name="Ai_AllowedOnce" xml:space="preserve"><value>Allowed once</value></data>
-  <data name="Ai_AllowedSession" xml:space="preserve"><value>Allowed for this chat</value></data>
   <data name="Ai_Rejected" xml:space="preserve"><value>Rejected. This action did not run.</value></data>
   <data name="Ai_Cancelled" xml:space="preserve"><value>Cancelled</value></data>
   <data name="Ai_Running" xml:space="preserve"><value>Running</value></data>
@@ -821,7 +826,10 @@
   <data name="Ai_ModPreview" xml:space="preserve"><value>{0} · {1} {2} · {3}</value></data>
   <data name="Ai_ByteSize" xml:space="preserve"><value>{0:N0} bytes</value></data>
   <data name="Ai_UnknownSize" xml:space="preserve"><value>Size unknown</value></data>
-  <data name="Ai_ApprovalHint" xml:space="preserve"><value>Stopping or failing rolls back the new instance. Chat grants expire on restart.</value></data>
+  <data name="Ai_ApprovalHint" xml:space="preserve"><value>Approve this build only, including listed mods and required dependencies. Stopping or failing before verification rolls back the new instance.</value></data>
+  <data name="Ai_NoPlannedMods" xml:space="preserve"><value>No additional mods</value></data>
+  <data name="Ai_ApiDisabled" xml:space="preserve"><value>excluded</value></data>
+  <data name="Ai_InstallProgress" xml:space="preserve"><value>{0} {1:0}%</value></data>
   <data name="Ai_Prompt" xml:space="preserve"><value>Write a message…</value></data>
   <data name="Ai_Shortcuts" xml:space="preserve"><value>Enter to send · Shift+Enter for a new line</value></data>
   <data name="Ai_Send" xml:space="preserve"><value>Send</value></data>
@@ -854,7 +862,13 @@
   <data name="Ai_DeepSeek" xml:space="preserve"><value>DeepSeek</value></data>
   <data name="Ai_Zhipu" xml:space="preserve"><value>Zhipu AI</value></data>
   <data name="Ai_SiliconFlow" xml:space="preserve"><value>SiliconFlow</value></data>
-  <data name="Ai_Custom" xml:space="preserve"><value>Custom OpenAI compatible</value></data>
+  <data name="Ai_Custom" xml:space="preserve"><value>Custom</value></data>
+  <data name="Ai_Protocol" xml:space="preserve"><value>API protocol</value></data>
+  <data name="Ai_DeleteProvider" xml:space="preserve"><value>Delete provider</value></data>
+  <data name="Ai_DeleteProviderWarning" xml:space="preserve"><value>Delete “{0}”, its model settings and saved API key? This cannot be undone. Chat history will be kept.</value></data>
+  <data name="Ai_DefaultFallback" xml:space="preserve"><value>“{0}” will become the default provider.</value></data>
+  <data name="Ai_NoFallback" xml:space="preserve"><value>No other provider is available. Set up a default provider and model to resume chatting.</value></data>
+  <data name="Ai_ProviderBusy" xml:space="preserve"><value>Wait for this reply to finish before deleting a provider or changing the default provider.</value></data>
   <data name="Ai_TestConnection" xml:space="preserve"><value>Test connection</value></data>
   <data name="Ai_TestResult" xml:space="preserve"><value>Connected. Found {0} models.</value></data>
   <data name="Ai_KeySet" xml:space="preserve"><value>Key set ••••{0}. Leave blank to keep it.</value></data>

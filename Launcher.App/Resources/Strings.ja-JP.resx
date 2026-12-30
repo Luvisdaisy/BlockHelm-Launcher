@@ -778,6 +778,12 @@
   <data name="Ai_SuggestMemory" xml:space="preserve"><value>モッドパックのメモリ割り当てはどれくらい？</value></data>
   <data name="Ai_SuggestWorld" xml:space="preserve"><value>更新前にワールドをバックアップするには？</value></data>
   <data name="Ai_Scope" xml:space="preserve"><value>プランの表示後、作成と導入の許可を求めます。中止・失敗時は今回作成したインスタンスのみ削除を試みます。</value></data>
+  <data name="Ai_ProcessingSeconds" xml:space="preserve"><value>処理中 {0}秒</value></data>
+  <data name="Ai_CompletedSeconds" xml:space="preserve"><value>完了 {0}秒</value></data>
+  <data name="Ai_ExpandProcess" xml:space="preserve"><value>処理の詳細を開く</value></data>
+  <data name="Ai_CollapseProcess" xml:space="preserve"><value>処理の詳細を閉じる</value></data>
+  <data name="Ai_GeneratingReply" xml:space="preserve"><value>返信を生成しています…</value></data>
+  <data name="Ai_ThoughtProcess" xml:space="preserve"><value>思考</value></data>
   <data name="Ai_Thinking" xml:space="preserve"><value>考えています…</value></data>
   <data name="Ai_ReasoningOnly" xml:space="preserve"><value>最終回答がありません。再試行するかモデルを変更してください。</value></data>
   <data name="Ai_StepLimit" xml:space="preserve"><value>手順の上限に達しました。作業を分けてください。</value></data>
@@ -793,15 +799,14 @@
   <data name="Ai_SearchMods" xml:space="preserve"><value>Mod を検索</value></data>
   <data name="Ai_ReadModVersions" xml:space="preserve"><value>対応バージョンを確認</value></data>
   <data name="Ai_ReadMods" xml:space="preserve"><value>導入済み Mod を確認</value></data>
+  <data name="Ai_PrepareInstance" xml:space="preserve"><value>構築プランの下書きを保存</value></data>
+  <data name="Ai_PlanReference" xml:space="preserve"><value>プラン {0} · ハッシュ {1}</value></data>
   <data name="Ai_CreateInstance" xml:space="preserve"><value>ゲームインスタンスを作成</value></data>
   <data name="Ai_InstallMod" xml:space="preserve"><value>Mod と必須依存関係を導入</value></data>
   <data name="Ai_UnknownTool" xml:space="preserve"><value>不明なツール</value></data>
   <data name="Ai_Approval" xml:space="preserve"><value>承認待ち</value></data>
-  <data name="Ai_AllowOnce" xml:space="preserve"><value>今回のみ許可</value></data>
-  <data name="Ai_AllowSession" xml:space="preserve"><value>この会話で常に許可</value></data>
+  <data name="Ai_AllowBuild" xml:space="preserve"><value>構築を許可</value></data>
   <data name="Ai_Deny" xml:space="preserve"><value>拒否</value></data>
-  <data name="Ai_AllowedOnce" xml:space="preserve"><value>今回のみ許可済み</value></data>
-  <data name="Ai_AllowedSession" xml:space="preserve"><value>この会話で許可済み</value></data>
   <data name="Ai_Rejected" xml:space="preserve"><value>拒否されました。実行していません。</value></data>
   <data name="Ai_Cancelled" xml:space="preserve"><value>キャンセル済み</value></data>
   <data name="Ai_Running" xml:space="preserve"><value>実行中</value></data>
@@ -821,7 +826,10 @@
   <data name="Ai_ModPreview" xml:space="preserve"><value>{0} · {1} {2} · {3}</value></data>
   <data name="Ai_ByteSize" xml:space="preserve"><value>{0:N0} バイト</value></data>
   <data name="Ai_UnknownSize" xml:space="preserve"><value>サイズ不明</value></data>
-  <data name="Ai_ApprovalHint" xml:space="preserve"><value>中止・失敗時は新規インスタンスをロールバックします。会話の許可は再起動まで有効です。</value></data>
+  <data name="Ai_ApprovalHint" xml:space="preserve"><value>今回の構築に限り、一覧の Mod と必須の依存関係のインストールを許可します。検証完了前に中止または失敗した場合、新規インスタンスをロールバックします。</value></data>
+  <data name="Ai_NoPlannedMods" xml:space="preserve"><value>追加の Mod なし</value></data>
+  <data name="Ai_ApiDisabled" xml:space="preserve"><value>インストールしない</value></data>
+  <data name="Ai_InstallProgress" xml:space="preserve"><value>{0} {1:0}%</value></data>
   <data name="Ai_Prompt" xml:space="preserve"><value>メッセージを入力…</value></data>
   <data name="Ai_Shortcuts" xml:space="preserve"><value>Enter で送信 · Shift+Enter で改行</value></data>
   <data name="Ai_Send" xml:space="preserve"><value>送信</value></data>
@@ -854,7 +862,13 @@
   <data name="Ai_DeepSeek" xml:space="preserve"><value>DeepSeek</value></data>
   <data name="Ai_Zhipu" xml:space="preserve"><value>Zhipu AI</value></data>
   <data name="Ai_SiliconFlow" xml:space="preserve"><value>SiliconFlow</value></data>
-  <data name="Ai_Custom" xml:space="preserve"><value>カスタム（OpenAI 互換）</value></data>
+  <data name="Ai_Custom" xml:space="preserve"><value>カスタム</value></data>
+  <data name="Ai_Protocol" xml:space="preserve"><value>API プロトコル</value></data>
+  <data name="Ai_DeleteProvider" xml:space="preserve"><value>プロバイダーを削除</value></data>
+  <data name="Ai_DeleteProviderWarning" xml:space="preserve"><value>「{0}」とそのモデル設定、保存済みの API キーを削除しますか？この操作は取り消せません。チャット履歴は残ります。</value></data>
+  <data name="Ai_DefaultFallback" xml:space="preserve"><value>「{0}」が既定のプロバイダーになります。</value></data>
+  <data name="Ai_NoFallback" xml:space="preserve"><value>ほかに利用可能なプロバイダーがありません。チャットを続けるには既定のプロバイダーとモデルを設定してください。</value></data>
+  <data name="Ai_ProviderBusy" xml:space="preserve"><value>プロバイダーの削除や既定のプロバイダーの変更は、応答が完了してから行ってください。</value></data>
   <data name="Ai_TestConnection" xml:space="preserve"><value>接続テスト</value></data>
   <data name="Ai_TestResult" xml:space="preserve"><value>接続済み。モデル {0} 件。</value></data>
   <data name="Ai_KeySet" xml:space="preserve"><value>設定済み ••••{0}。空欄で現在のキーを保持します。</value></data>

@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: GPL-3.0-only
  */
 
+using System.Collections.Immutable;
+
 namespace Launcher.Domain.Models.Ai;
 
 public enum AgentEventKind
@@ -13,12 +15,21 @@ public enum AgentEventKind
     TurnEnd, AgentEnd, AgentSettled
 }
 
-public enum ApprovalDecision { Automatic, Once, Session, Rejected, Cancelled, Blocked }
+// Session is retained for reading older chat histories only.
+public enum ApprovalDecision { Automatic, Once, Session, Rejected, Cancelled, Blocked, ApprovedPlan }
 public enum ToolStage { Preparing, Approval, Running, Dependencies, Installing, Verifying, Completed, Failed, Cancelled, Rejected }
+
+// Persist only display data and identifiers. Download sources and write grants live in the current run.
+public sealed record PlannedMod(string ProjectId, string VersionId, string Title, string VersionNumber,
+    string FileName, string ArtifactHash);
+
+public sealed record InstancePlan(Guid PlanId, string Hash, string TargetId, string InstanceName, string Minecraft,
+    LoaderKind LoaderKind, string? LoaderVersion, string? FabricApiId, string? FabricApiVersion,
+    ImmutableArray<PlannedMod> Mods, string Scope, string RootHash);
 
 public sealed record ToolPreview(string InstanceName, string? Minecraft = null, string? Loader = null,
     string? FabricApi = null, string? Mod = null, string? Version = null, long? Size = null,
-    string[]? PlannedMods = null, LoaderKind? LoaderKind = null);
+    string[]? PlannedMods = null, LoaderKind? LoaderKind = null, InstancePlan? Plan = null);
 
 public sealed record ToolExecution(string CallId, string Name, bool RequiresApproval,
     string Arguments = "{}", string? Result = null, ToolStage Stage = ToolStage.Preparing,

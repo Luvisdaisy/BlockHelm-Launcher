@@ -75,7 +75,7 @@ public sealed class AiChatOrderingTests
     {
         AiChatViewModel vm = null!;
         var plan = Message(ChatRole.Assistant, Text("方案：为 Fresh 安装 Sodium。")) with { Usage = new(5, 4, 9) };
-        var tool = new ToolExecution("call_1", "install_mod", true);
+        var tool = new ToolExecution("call_1", "create_instance", true);
         var request = Message(ChatRole.Tool, Step(tool));
         var final = Message(ChatRole.Assistant, new ChatPart(ChatPartKind.Text, ChatPartState.Pending, ""));
         var loop = new ScriptedLoop(publish =>
@@ -87,36 +87,46 @@ public sealed class AiChatOrderingTests
             publish(new(AgentEventKind.MessageStart, plan));
             publish(new(AgentEventKind.MessageEnd, plan));
             publish(new(AgentEventKind.ToolExecutionStart, request, Tool: tool));
-            var group = vm.Messages[1].Parts[1].ToolGroup!;
+            var turn = Assert.IsType<ChatTurnViewModel>(vm.Messages[1]);
+            Assert.True(turn.IsExpanded);
+            turn.ToggleCommand.Execute(null);
+            Assert.True(turn.IsExpanded);
+            var group = turn.Parts.Last().ToolGroup!;
+            Assert.False(group.IsExpanded);
+            group.ToggleCommand.Execute(null);
             Assert.True(group.IsExpanded);
             group.ToggleCommand.Execute(null);
             var approval = tool with
             {
-                Stage = ToolStage.Approval, Preview = new("Fresh", Mod: "Sodium", Version: "1.0", Size: 1024)
+                Stage = ToolStage.Approval, Preview = new("Fresh", "1.21.8", "0.17.0", "0.129", PlannedMods: ["Sodium 1.0"])
             };
             publish(new(AgentEventKind.ApprovalRequested, request with { Parts = [Step(approval)] }, Tool: approval));
             var step = Assert.Single(group.Steps);
+            group.ToggleCommand.Execute(null);
             Assert.True(group.IsExpanded);
             Assert.True(step.NeedsApproval);
             Assert.Contains("Fresh", step.Summary);
             Assert.Contains("Sodium 1.0", step.Summary);
-            Assert.Contains(string.Format(Strings.Ai_ByteSize, 1024), step.Summary);
+            Assert.Contains("Fabric API 0.129", step.Summary);
             step.AllowOnceCommand.Execute(null);
             var finished = approval with { Stage = ToolStage.Completed, Result = "{}" };
             publish(new(AgentEventKind.ToolExecutionEnd, request with { Parts = [Step(finished)] }, Tool: finished));
             Assert.False(step.NeedsApproval);
-            Assert.DoesNotContain(string.Format(Strings.Ai_ByteSize, 1024), step.Summary);
+            Assert.DoesNotContain("Sodium 1.0", step.Summary);
             Assert.False(group.IsExpanded);
             Assert.Equal(Strings.Ai_Completed, step.Stage);
 
             publish(new(AgentEventKind.MessageStart, final));
             publish(new(AgentEventKind.Reasoning, final));
-            Assert.Equal(Strings.Ai_Thinking, vm.Messages[1].Parts[2].Status);
+            Assert.Equal(Strings.Ai_Thinking, turn.Parts[^2].Status);
             publish(new(AgentEventKind.MessageUpdate, final, Delta: "全部完成。"));
-            Assert.Equal("全部完成。", vm.Messages[1].Parts[2].Text);
+            Assert.Equal("全部完成。", turn.Parts.Last().Text);
             publish(new(AgentEventKind.MessageEnd, final with { Parts = [Text("已完成。")], Usage = new(10, 3, 13) }));
             publish(new(AgentEventKind.TurnEnd));
             publish(new(AgentEventKind.AgentEnd));
+            Assert.Equal("已完成。", turn.Parts.Last().Text);
+            Assert.Empty(turn.Conclusion);
+            Assert.False(turn.IsSettled);
             publish(new(AgentEventKind.AgentSettled));
         });
         vm = CreateViewModel(loop);
@@ -127,8 +137,113 @@ public sealed class AiChatOrderingTests
 
         Assert.Equal((request.Id, ApprovalDecision.Once), loop.Decision);
         Assert.Equal(2, vm.Messages.Count);
-        Assert.Equal(new[] { plan.Parts[0].Text, "steps", "已完成。" }, Labels(vm.Messages[1]));
-        Assert.Equal(string.Format(Strings.Ai_Usage, 15, 7, 22), vm.Messages[1].Usage);
+        var settled = Assert.IsType<ChatTurnViewModel>(vm.Messages[1]);
+        Assert.True(settled.IsSettled);
+        Assert.False(settled.IsExpanded);
+        Assert.Equal("已完成。", settled.Conclusion);
+        Assert.Equal(string.Format(Strings.Ai_Usage, 15, 7, 22), settled.Usage);
+        settled.ToggleCommand.Execute(null);
+        Assert.True(settled.IsExpanded);
+        Assert.Equal(new[] { "", plan.Parts[0].Text, "steps", "" }, Labels(settled));
+        Assert.Equal("已完成。", settled.Conclusion);
+        Assert.All(settled.Parts.Where(p => p.ToolGroup is null && p.Text.Length == 0),
+            part => Assert.Equal(Strings.Ai_ThoughtProcess, part.Status));
+        settled.ToggleCommand.Execute(null);
+        Assert.False(settled.IsExpanded);
+    }
+
+    [Fact]
+    public void SettledHistoryTurnReplacesThinkingPlaceholderWithStaticLabel()
+    {
+        var final = Message(ChatRole.Assistant, Text("完成。")) with { IsFinal = true, ElapsedMs = 2500 };
+        var turn = Assert.IsType<ChatTurnViewModel>(AiChatViewModel.Arrange([final]).Single());
+
+        Assert.True(turn.IsSettled);
+        Assert.Equal(string.Format(Strings.Ai_CompletedSeconds, 2), turn.Header);
+        Assert.Equal("完成。", turn.Conclusion);
+        Assert.Equal(Strings.Ai_ThoughtProcess, Assert.Single(turn.Parts).Status);
+        Assert.NotEqual(Strings.Ai_Thinking, turn.Parts[0].Status);
+    }
+
+    [Fact]
+    public void ToolUpdatesRespectManualExpansionAndRestoreItAfterApproval()
+    {
+        var group = new ToolGroupViewModel();
+        var first = (Guid.NewGuid(), 0);
+        var second = (Guid.NewGuid(), 0);
+        var tool = new ToolExecution("one", "list_instances", false);
+        group.Apply(first, tool, null);
+        group.ToggleCommand.Execute(null);
+        group.Apply(first, tool with { Stage = ToolStage.Completed }, null);
+        Assert.True(group.IsExpanded);
+        var write = new ToolExecution("two", "create_instance", true, Stage: ToolStage.Approval);
+        group.Apply(second, write, (_, _) => true);
+        group.Apply(second, write with { Stage = ToolStage.Rejected }, null);
+        Assert.True(group.IsExpanded);
+        Assert.Contains(Strings.Ai_Rejected, group.Header);
+    }
+
+    [Theory]
+    [InlineData("已完成。")]
+    [InlineData("初步方案")]
+    public void PlanFollowUpKeepsFirstTextInProcessEvenIfRepeated(string answer)
+    {
+        var turn = new ChatTurnViewModel(live: true);
+        turn.Project(Message(ChatRole.Assistant, Text("初步方案")));
+        turn.Project(Message(ChatRole.Assistant, Text(answer)));
+        Assert.Empty(turn.Conclusion);
+        Assert.Equal(new[] { "", "初步方案", answer }, Labels(turn));
+        turn.Settle(ChatError.None);
+        Assert.Equal(answer, turn.Conclusion);
+        Assert.Equal(new[] { "", "初步方案" }, Labels(turn));
+    }
+
+    [Fact]
+    public void VerificationIsVisibleWithoutCopyableTextAndUsesPersistedDuration()
+    {
+        var final = Message(ChatRole.Assistant, new ChatPart(ChatPartKind.Verification, ChatPartState.Done,
+            "Fresh\n1.21\nsodium.jar")) with { IsFinal = true, ElapsedMs = 13999, Usage = new(null, null, 42) };
+        var turn = Assert.IsType<ChatTurnViewModel>(AiChatViewModel.Arrange([final]).Single());
+        Assert.Empty(turn.Conclusion);
+        Assert.False(turn.IsExpanded);
+        Assert.Equal(Strings.Ai_VerifiedFiles + Environment.NewLine + final.Parts[0].Text, turn.Notice);
+        Assert.Equal(string.Format(Strings.Ai_TotalTokens, 42), turn.Usage);
+        Assert.Equal(string.Format(Strings.Ai_CompletedSeconds, 13), turn.Header);
+    }
+
+    [Theory]
+    [InlineData(true, ChatError.RolledBack)]
+    [InlineData(false, ChatError.RollbackFailed)]
+    public void ErrorAndRollbackRemainVisibleOutsideProcess(bool attachedToTool, ChatError rollbackError)
+    {
+        var rollback = new ChatPart(ChatPartKind.Rollback, ChatPartState.Error, "Fresh", rollbackError);
+        var step = Step(new("call", "install_mod", true, Stage: ToolStage.Failed));
+        var final = Message(ChatRole.Assistant, new ChatPart(ChatPartKind.Text, ChatPartState.Error,
+            "失败", ChatError.Network)) with { IsFinal = true };
+        var messages = new List<ChatMessage>
+        {
+            Message(ChatRole.Tool, attachedToTool ? [step, rollback] : [step]), final
+        };
+        if (!attachedToTool)
+            messages.Add(Message(ChatRole.Assistant, rollback));
+        var turn = Assert.IsType<ChatTurnViewModel>(AiChatViewModel.Arrange(messages).Single());
+        Assert.Equal(Strings.Ai_Completed, turn.Header);
+        Assert.Equal("失败", turn.Conclusion);
+        Assert.Equal(Strings.Ai_NetworkError + Environment.NewLine +
+            string.Format(attachedToTool ? Strings.Ai_RolledBack : Strings.Ai_RollbackFailed, "Fresh"), turn.Notice);
+        Assert.Equal(new[] { "", "steps" }, Labels(turn));
+    }
+
+    [Fact]
+    public void StopAtToolDoesNotPromotePriorNarration()
+    {
+        var turn = new ChatTurnViewModel(live: true);
+        turn.Project(Message(ChatRole.Assistant, Text("开始安装"), Call("install_mod")));
+        turn.Project(Message(ChatRole.Tool, Step(new("call", "install_mod", true, Stage: ToolStage.Cancelled))));
+        turn.Settle(ChatError.Stopped);
+        Assert.Empty(turn.Conclusion);
+        Assert.Equal(Strings.Ai_Stopped, turn.Notice);
+        Assert.Equal(new[] { "", "开始安装", "steps" }, Labels(turn));
     }
 
     private static string[] Labels(ChatMessageViewModel reply) => reply.Parts

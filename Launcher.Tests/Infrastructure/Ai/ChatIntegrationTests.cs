@@ -8,6 +8,7 @@ using System.Net;
 using System.Text;
 using Launcher.Infrastructure.Accounts.Credentials;
 using System.Text.Json;
+using Launcher.App.Resources;
 using Launcher.App.Services;
 using Launcher.App.ViewModels.Ai;
 using Launcher.Application.Services.Ai;
@@ -227,6 +228,7 @@ public sealed class ChatIntegrationTests : TestTempDirectory
         vm.AddProviderCommand.Execute(null);
         var draft = vm.Draft!;
         draft.Preset = draft.Presets[^1];
+        draft.Name = "My endpoint";
         draft.BaseUrl = "http://remote.example";
         draft.UpdateKey("never-send");
         await vm.TestConnectionCommand.ExecuteAsync(null);
@@ -242,6 +244,7 @@ public sealed class ChatIntegrationTests : TestTempDirectory
         Assert.Equal("Bearer secret-4321", handler.Authorization);
         Assert.Empty((await Configuration.LoadSettingsAsync()).Providers);
         await vm.SaveProviderCommand.ExecuteAsync(null);
+        Assert.Equal("My endpoint", vm.Detail!.Title);
         Assert.Equal("4321", vm.Detail!.Entry.KeySuffix);
         Assert.Empty(vm.Models);
         await vm.SearchModelsCommand.ExecuteAsync(null);
@@ -280,6 +283,84 @@ public sealed class ChatIntegrationTests : TestTempDirectory
         Assert.Empty(chat.Sessions);
         Assert.Empty(await History.ListAsync());
         Assert.NotNull(chat.Configuration.Current);
+    }
+
+    [Fact]
+    public async Task ChangingPresetResetsKeyAndPreservesCustomNameAndSelectedModels()
+    {
+        await SaveAsync(Url, "local", "original-1234");
+        var provider = (await Configuration.LoadSettingsAsync()).DefaultProvider! with { Name = "Custom" };
+        var draft = new AiProviderDraft(provider);
+        draft.UpdateKey("unsaved-4321");
+        draft.Preset = draft.Presets.Single(p => p.Protocol == ChatProvider.Unsloth);
+        Assert.Equal(ChatProvider.Unsloth, draft.Protocol);
+        Assert.False(draft.HasDraftKey);
+        Assert.Throws<ChatException>(() => draft.Build(provider));
+        draft.UpdateKey("replacement-9876");
+        var updated = draft.Build(provider);
+        var saved = await Configuration.SaveSettingsAsync(ChatSettings.Empty.WithProvider(updated), draft.Id, draft.KeyInput);
+        Assert.Equal("Custom", saved.DefaultProvider!.Name);
+        Assert.Equal("local", saved.DefaultProvider.DefaultModel);
+        Assert.Equal(ChatProvider.Unsloth, saved.DefaultProvider.Protocol);
+        Assert.Empty(await Configuration.ResolveKeyAsync(Url, null, default, draft.Id));
+        Assert.Equal("replacement-9876", await Configuration.ResolveKeyAsync(draft.Preset.Url!, null, default, draft.Id));
+        var edit = new AiProviderDraft(saved.DefaultProvider) { Protocol = ChatProvider.OpenAiCompatible };
+        Assert.Equal(ChatProvider.OpenAiCompatible, edit.Build(saved.DefaultProvider).Protocol);
+    }
+
+    [Fact]
+    public async Task ConfirmedRemovalDropsOnlyItsOwnKeyAndSelectsTheFirstUsableProvider()
+    {
+        await SaveAsync(Url, "first", "original-1234");
+        var fallback = Guid.NewGuid();
+        var settings = (await Configuration.LoadSettingsAsync())
+            .WithProvider(new(Guid.NewGuid(), "Disabled", Url, ChatProvider.OpenAiCompatible, [new("off")], "off", false))
+            .WithProvider(new(Guid.NewGuid(), "Empty", Url, ChatProvider.OpenAiCompatible, []))
+            .WithProvider(new(fallback, "Backup", Url, ChatProvider.OpenAiCompatible, [new("other")], "other"));
+        await Configuration.SaveSettingsAsync(settings with
+        {
+            LegacyOverrides = new Dictionary<Guid, ChatGeneration> { [Guid.Empty] = new(0.5), [fallback] = new(1) }
+        }, fallback, "backup-9876");
+        using var client = CreateClient(new TestHandler(Stream));
+        var chat = CreateChat(client, History);
+        using var persistence = new SettingsPersistenceCoordinator(new TestSettingsService(new()), new StatusService(), NullLogger.Instance);
+        var vm = new AiSettingsViewModel(persistence, chat, client, NullLogger<AiSettingsViewModel>.Instance);
+        await vm.InitializeAsync();
+        vm.ShowProviderCommand.Execute(vm.Sections[0]);
+        vm.AskDeleteProviderCommand.Execute(null);
+        Assert.Contains("Backup", vm.DeleteProviderWarning);
+        vm.CloseDialogCommand.Execute(null);
+        await vm.ConfirmDeleteProviderCommand.ExecuteAsync(null);
+        Assert.Equal(4, (await Configuration.LoadSettingsAsync()).Providers.Count);
+
+        vm.AskDeleteProviderCommand.Execute(null);
+        chat.IsGenerating = true;
+        await vm.ConfirmDeleteProviderCommand.ExecuteAsync(null);
+        await vm.DefaultProviderCommand.ExecuteAsync(vm.Sections[3]);
+        Assert.Equal(Guid.Empty, chat.Configuration.Current!.ProviderId);
+        Assert.Equal("original-1234", await Configuration.ResolveKeyAsync(Url, null, default));
+        chat.IsGenerating = false;
+        await vm.ConfirmDeleteProviderCommand.ExecuteAsync(null);
+        Assert.True(vm.IsOverview);
+        Assert.False(vm.IsDeletingProvider);
+        Assert.Empty(vm.Models);
+        Assert.Equal(fallback, Assert.Single(vm.Sections.OfType<AiProviderCard>().Where(c => c.IsDefault)).Entry.Id);
+        Assert.Equal("other", chat.Configuration.Current!.Model);
+        Assert.Empty(await Configuration.ResolveKeyAsync(Url, null, default));
+        Assert.Equal("backup-9876", await Configuration.ResolveKeyAsync(Url, null, default, fallback));
+        var saved = await Configuration.LoadSettingsAsync();
+        Assert.Equal(fallback, Assert.Single(saved.LegacyOverrides!).Key);
+        Assert.Equal(fallback, saved.DefaultProviderId);
+        Assert.Equal(fallback, saved.WithoutProvider(saved.Providers[0].Id).DefaultProviderId);
+
+        await Configuration.SaveSettingsAsync(saved with { Providers = saved.Providers.Take(2).ToArray() });
+        var remaining = await Configuration.LoadSettingsAsync();
+        Assert.Null(remaining.DefaultProviderId);
+        Assert.Null(remaining.LegacyOverrides);
+        Assert.Null(ChatConfiguration.Resolve(remaining));
+        Assert.Empty(await Configuration.ResolveKeyAsync(Url, null, default, fallback));
+        await Configuration.SaveSettingsAsync(ChatSettings.Empty);
+        Assert.Empty((await Configuration.LoadSettingsAsync()).Providers);
     }
 
     [Fact]
@@ -409,6 +490,9 @@ public sealed class ChatIntegrationTests : TestTempDirectory
         var summary = Assert.Single(await History.ListAsync());
         var loaded = await History.LoadAsync(summary.Id);
         Assert.Equal("hello 世界", loaded.Messages[1].Parts[0].Text);
+        Assert.False(loaded.Messages[0].IsFinal);
+        Assert.True(loaded.Messages[1].IsFinal);
+        Assert.True(loaded.Messages[1].ElapsedMs >= 0);
         Assert.Equal(loaded.Messages[0].Id, loaded.Messages[1].ParentId);
 
         await RunAsync(client, settings, loaded);
@@ -435,7 +519,7 @@ public sealed class ChatIntegrationTests : TestTempDirectory
         vm.Messages.CollectionChanged += (_, _) =>
         {
             if (vm.Messages.Count == 2)
-                vm.Messages[1].Parts[0].PropertyChanged += (_, e) =>
+                vm.Messages[1].Parts.Last().PropertyChanged += (_, e) =>
                 {
                     if (e.PropertyName == nameof(ChatPartViewModel.Text))
                         vm.SendCommand.Cancel();
@@ -449,6 +533,7 @@ public sealed class ChatIntegrationTests : TestTempDirectory
         {
             Assert.True(vm.IsGenerating);
             Assert.False(vm.CanStop);
+            Assert.False(Assert.IsType<ChatTurnViewModel>(vm.Messages[1]).IsSettled);
             vm.NewChatCommand.Execute(null);
             Assert.Equal(2, vm.Messages.Count);
         }
@@ -462,7 +547,9 @@ public sealed class ChatIntegrationTests : TestTempDirectory
         Assert.Empty(vm.Messages);
         var summary = Assert.Single(vm.Sessions);
         await vm.OpenSessionCommand.ExecuteAsync(summary);
-        Assert.Equal("hello ", vm.Messages[1].Parts[0].Text);
+        var restored = Assert.IsType<ChatTurnViewModel>(vm.Messages[1]);
+        Assert.Equal("hello ", restored.Conclusion);
+        Assert.Equal(Strings.Ai_Stopped, restored.Notice);
         Assert.Equal(ChatError.Stopped, (await History.LoadAsync(summary.Id)).Messages[1].Parts[0].Error);
         var next = new TestHandler(Stream);
         using var resume = CreateClient(next);
@@ -475,11 +562,13 @@ public sealed class ChatIntegrationTests : TestTempDirectory
     public async Task LegacyTextSessionCanBeReadAndContinuedWithoutRewritingExistingLines()
     {
         var id = Guid.NewGuid();
+        var userId = Guid.NewGuid();
         var directory = Directory.CreateDirectory(Path.Combine(Paths.AiDataDirectory, "sessions"));
         var path = Path.Combine(directory.FullName, $"{id:N}.jsonl");
         var original = $$"""
             {"type":"session","id":"{{id}}","title":"legacy","timestamp":"2025-01-01T00:00:00Z"}
-            {"id":"{{Guid.NewGuid()}}","parentId":null,"timestamp":"2025-01-01T00:00:00Z","role":"user","parts":[{"kind":"text","state":"done","text":"legacy","error":"none"}]}
+            {"id":"{{userId}}","parentId":null,"timestamp":"2025-01-01T00:00:00Z","role":"user","parts":[{"kind":"text","state":"done","text":"legacy","error":"none"}]}
+            {"id":"{{Guid.NewGuid()}}","parentId":"{{userId}}","timestamp":"2025-01-01T00:00:01Z","role":"assistant","parts":[{"kind":"text","state":"done","text":"old","error":"none"}]}
             """ + "\n";
         await File.WriteAllTextAsync(path, original);
         var session = await History.LoadAsync(id);
@@ -488,6 +577,10 @@ public sealed class ChatIntegrationTests : TestTempDirectory
         var result = await RunAsync(client, new(Url, "demo", false), session);
         Assert.Equal(ChatError.None, result.Last().Error);
         Assert.StartsWith(original, await File.ReadAllTextAsync(path));
+        var display = AiChatViewModel.Arrange((await History.LoadAsync(id)).Messages).ToArray();
+        Assert.Equal("legacy", Assert.IsType<UserChatMessageViewModel>(display[0]).Text);
+        Assert.Equal("old", Assert.Single(Assert.IsType<ChatMessageViewModel>(display[1]).Parts).Text);
+        Assert.Equal("hello 世界", Assert.IsType<ChatTurnViewModel>(display[3]).Conclusion);
     }
 
     [Fact]

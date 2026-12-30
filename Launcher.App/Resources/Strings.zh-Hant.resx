@@ -778,6 +778,12 @@
   <data name="Ai_SuggestMemory" xml:space="preserve"><value>玩模組包時，怎麼分配記憶體？</value></data>
   <data name="Ai_SuggestWorld" xml:space="preserve"><value>升級遊戲前，如何備份存檔？</value></data>
   <data name="Ai_Scope" xml:space="preserve"><value>會先顯示方案，再請求建立和安裝權限。取消或失敗時會嘗試回復本次建立的實例。</value></data>
+  <data name="Ai_ProcessingSeconds" xml:space="preserve"><value>已處理 {0}s</value></data>
+  <data name="Ai_CompletedSeconds" xml:space="preserve"><value>已完成 {0}s</value></data>
+  <data name="Ai_ExpandProcess" xml:space="preserve"><value>展開過程</value></data>
+  <data name="Ai_CollapseProcess" xml:space="preserve"><value>收合過程</value></data>
+  <data name="Ai_GeneratingReply" xml:space="preserve"><value>正在產生回覆…</value></data>
+  <data name="Ai_ThoughtProcess" xml:space="preserve"><value>思考過程</value></data>
   <data name="Ai_Thinking" xml:space="preserve"><value>正在思考…</value></data>
   <data name="Ai_ReasoningOnly" xml:space="preserve"><value>模型未提供最終回答，請重試或更換模型。</value></data>
   <data name="Ai_StepLimit" xml:space="preserve"><value>已達本輪步驟上限，請縮小工作範圍。</value></data>
@@ -793,15 +799,14 @@
   <data name="Ai_SearchMods" xml:space="preserve"><value>搜尋模組</value></data>
   <data name="Ai_ReadModVersions" xml:space="preserve"><value>尋找相容版本</value></data>
   <data name="Ai_ReadMods" xml:space="preserve"><value>核對已安裝模組</value></data>
+  <data name="Ai_PrepareInstance" xml:space="preserve"><value>儲存建置草稿</value></data>
+  <data name="Ai_PlanReference" xml:space="preserve"><value>方案 {0} · 摘要 {1}</value></data>
   <data name="Ai_CreateInstance" xml:space="preserve"><value>建立遊戲實例</value></data>
   <data name="Ai_InstallMod" xml:space="preserve"><value>安裝模組及必要相依項目</value></data>
   <data name="Ai_UnknownTool" xml:space="preserve"><value>未知工具</value></data>
   <data name="Ai_Approval" xml:space="preserve"><value>等候核准</value></data>
-  <data name="Ai_AllowOnce" xml:space="preserve"><value>允許一次</value></data>
-  <data name="Ai_AllowSession" xml:space="preserve"><value>本對話一律允許此工具</value></data>
+  <data name="Ai_AllowBuild" xml:space="preserve"><value>允許建置</value></data>
   <data name="Ai_Deny" xml:space="preserve"><value>拒絕</value></data>
-  <data name="Ai_AllowedOnce" xml:space="preserve"><value>已允許一次</value></data>
-  <data name="Ai_AllowedSession" xml:space="preserve"><value>已在本對話允許此工具</value></data>
   <data name="Ai_Rejected" xml:space="preserve"><value>已拒絕，未執行此操作</value></data>
   <data name="Ai_Cancelled" xml:space="preserve"><value>已取消</value></data>
   <data name="Ai_Running" xml:space="preserve"><value>執行中</value></data>
@@ -821,7 +826,10 @@
   <data name="Ai_ModPreview" xml:space="preserve"><value>{0} · {1} {2} · {3}</value></data>
   <data name="Ai_ByteSize" xml:space="preserve"><value>{0:N0} 位元組</value></data>
   <data name="Ai_UnknownSize" xml:space="preserve"><value>大小未知</value></data>
-  <data name="Ai_ApprovalHint" xml:space="preserve"><value>停止或失敗會回復本輪建立的實例。對話授權僅在本次啟動期間有效。</value></data>
+  <data name="Ai_ApprovalHint" xml:space="preserve"><value>僅授權本次建置，包括清單中的模組及必要相依項目。驗證完成前停止或失敗會復原新實例。</value></data>
+  <data name="Ai_NoPlannedMods" xml:space="preserve"><value>不額外安裝模組</value></data>
+  <data name="Ai_ApiDisabled" xml:space="preserve"><value>不安裝</value></data>
+  <data name="Ai_InstallProgress" xml:space="preserve"><value>{0} {1:0}%</value></data>
   <data name="Ai_Prompt" xml:space="preserve"><value>輸入訊息…</value></data>
   <data name="Ai_Shortcuts" xml:space="preserve"><value>Enter 傳送 · Shift+Enter 換行</value></data>
   <data name="Ai_Send" xml:space="preserve"><value>傳送</value></data>
@@ -854,7 +862,13 @@
   <data name="Ai_DeepSeek" xml:space="preserve"><value>DeepSeek</value></data>
   <data name="Ai_Zhipu" xml:space="preserve"><value>智譜</value></data>
   <data name="Ai_SiliconFlow" xml:space="preserve"><value>矽基流動</value></data>
-  <data name="Ai_Custom" xml:space="preserve"><value>自訂 OpenAI 相容</value></data>
+  <data name="Ai_Custom" xml:space="preserve"><value>自訂</value></data>
+  <data name="Ai_Protocol" xml:space="preserve"><value>介面協定</value></data>
+  <data name="Ai_DeleteProvider" xml:space="preserve"><value>刪除服務商</value></data>
+  <data name="Ai_DeleteProviderWarning" xml:space="preserve"><value>確定刪除服務商「{0}」及其模型設定和已儲存的金鑰嗎？此操作無法復原。對話紀錄將保留。</value></data>
+  <data name="Ai_DefaultFallback" xml:space="preserve"><value>新的預設服務商將是「{0}」。</value></data>
+  <data name="Ai_NoFallback" xml:space="preserve"><value>沒有其他可用的服務商。繼續對話前需先設定預設服務商與模型。</value></data>
+  <data name="Ai_ProviderBusy" xml:space="preserve"><value>請等待本輪對話結束後再刪除服務商或變更預設服務商。</value></data>
   <data name="Ai_TestConnection" xml:space="preserve"><value>測試連線</value></data>
   <data name="Ai_TestResult" xml:space="preserve"><value>已連線，可查詢到 {0} 個模型。</value></data>
   <data name="Ai_KeySet" xml:space="preserve"><value>金鑰已設定 ••••{0}，留空保留原金鑰。</value></data>

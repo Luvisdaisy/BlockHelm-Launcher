@@ -18,9 +18,22 @@ internal static class AiToolTargetFormatter
     {
         if (execution.Preview is not { } preview)
             return FromArguments(execution);
+        if (preview.Plan is { } plan && execution.Name is "prepare_instance" or "create_instance")
+        {
+            var summary = WriteTarget(new(plan.InstanceName, plan.Minecraft, plan.LoaderVersion, plan.FabricApiVersion,
+                LoaderKind: plan.LoaderKind), needsApproval);
+            if (!needsApproval)
+                return summary;
+            if (plan.FabricApiId is not null)
+                summary += $" ({plan.FabricApiId})";
+            var selected = plan.Mods.IsDefaultOrEmpty ? Strings.Ai_NoPlannedMods :
+                string.Join(Environment.NewLine, plan.Mods.Select(m => $"{m.Title} {m.VersionNumber} ({m.ProjectId}/{m.VersionId})"));
+            return string.Join(Environment.NewLine, summary, selected,
+                string.Format(Strings.Ai_PlanReference, plan.PlanId.ToString("N")[..8], plan.Hash[..Math.Min(12, plan.Hash.Length)]));
+        }
         var target = execution.RequiresApproval ? WriteTarget(preview, needsApproval) : preview.Mod ?? preview.InstanceName;
-        if (needsApproval && preview.PlannedMods is { Length: > 0 } mods)
-            target += Environment.NewLine + string.Join(Strings.Ai_ToolStepSeparator, mods);
+        if (needsApproval && preview.PlannedMods is { } mods)
+            target += Environment.NewLine + (mods.Length == 0 ? Strings.Ai_NoPlannedMods : string.Join(Environment.NewLine, mods));
         return target;
     }
 
@@ -38,6 +51,8 @@ internal static class AiToolTargetFormatter
         if (!string.IsNullOrWhiteSpace(p.Loader))
             loader += " " + p.Loader;
         var summary = string.Format(Strings.Ai_CreatePreview, p.InstanceName, p.Minecraft, loader);
+        if (needsApproval && p.LoaderKind == LoaderKind.Fabric && string.IsNullOrWhiteSpace(p.FabricApi))
+            return string.Format(Strings.Ai_ApiPreview, summary, Strings.Ai_ApiDisabled);
         return string.IsNullOrWhiteSpace(p.FabricApi)
             ? summary : string.Format(Strings.Ai_ApiPreview, summary, p.FabricApi);
     }
@@ -50,7 +65,7 @@ internal static class AiToolTargetFormatter
         {
             "search_mods" or "list_minecraft_versions" => "query",
             "get_loader_versions" or "resolve_target_versions" => "minecraftVersion",
-            "get_instance_mods" or "create_instance" or "install_mod" => "instanceName",
+            "get_instance_mods" or "prepare_instance" or "create_instance" or "install_mod" => "instanceName",
             "get_mod_versions" => "projectId",
             _ => null
         };

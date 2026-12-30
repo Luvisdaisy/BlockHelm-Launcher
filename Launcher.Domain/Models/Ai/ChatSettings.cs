@@ -14,6 +14,8 @@ public sealed record ChatProviderEntry(Guid Id, string Name, string BaseUrl, Cha
     IReadOnlyList<ChatModel> Models, string? DefaultModel = null, bool Enabled = true,
     bool HasApiKey = false, string KeySuffix = "")
 {
+    public bool CanBeDefault => Enabled && Models.Any(m => m.Enabled && m.Id == DefaultModel);
+
     public ChatProviderEntry WithModels(IEnumerable<ChatModel> models)
     {
         var entries = models.ToArray();
@@ -44,6 +46,19 @@ public sealed record ChatSettings(IReadOnlyList<ChatProviderEntry> Providers, Gu
             ? Providers.Select(p => p.Id == provider.Id ? provider : p).ToArray()
             : [.. Providers, provider];
         // Never redirect conversations to a different endpoint when the default is disabled.
-        return this with { Providers = entries, DefaultProviderId = DefaultProviderId ?? provider.Id };
+        var selected = DefaultProviderId ?? (Providers.Count == 0 || provider.CanBeDefault ? provider.Id : (Guid?)null);
+        return this with { Providers = entries, DefaultProviderId = selected };
+    }
+
+    public ChatSettings WithoutProvider(Guid id)
+    {
+        var entries = Providers.Where(p => p.Id != id).ToArray();
+        var overrides = LegacyOverrides?.Where(pair => pair.Key != id).ToDictionary();
+        return this with
+        {
+            Providers = entries,
+            DefaultProviderId = DefaultProviderId == id ? entries.FirstOrDefault(p => p.CanBeDefault)?.Id : DefaultProviderId,
+            LegacyOverrides = overrides?.Count > 0 ? overrides : null
+        };
     }
 }

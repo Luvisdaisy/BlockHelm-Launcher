@@ -6,6 +6,7 @@
 
 using System.Collections.Concurrent;
 using System.Text;
+using System.Diagnostics;
 using Launcher.Domain.Models.Ai;
 using Microsoft.Extensions.Logging;
 
@@ -19,17 +20,21 @@ public sealed partial class AgentLoop(
     internal const int MaximumSteps = 80;
     internal const int MaximumPlanRejections = 2;
     private readonly ConcurrentDictionary<Guid, TaskCompletionSource<ApprovalDecision>> pending = new();
-    private readonly ConcurrentDictionary<(Guid Session, string Tool), byte> grants = new();
 
     public bool Decide(Guid messageId, ApprovalDecision decision) =>
-        decision is ApprovalDecision.Once or ApprovalDecision.Session or ApprovalDecision.Rejected
+        decision is ApprovalDecision.Once or ApprovalDecision.Rejected
         && pending.TryGetValue(messageId, out var gate) && gate.TrySetResult(decision);
 
     public async Task RunAsync(ChatSession session, ChatConfiguration configuration, string prompt,
         Action<AgentEvent> publish, CancellationToken cancellationToken)
     {
-        logger.LogInformation("AI turn started. Session={SessionId} HistoryCount={Count}",
-            session.Id, session.Messages.Count);
+        var started = Stopwatch.GetTimestamp();
+        var model = configuration.Model;
+        var safeModel = model.Length <= 128 && !model.Contains("sk-", StringComparison.OrdinalIgnoreCase) &&
+            model.All(c => char.IsLetterOrDigit(c) || c is '-' or '_' or '.' or '/' or ':')
+            ? SensitiveLogText.Redact(model) : "<redacted>";
+        logger.LogInformation("AI turn started. ChatId={ChatId} HistoryCount={Count} Provider={Provider} ProviderId={ProviderId} Model={Model}",
+            session.Id, session.Messages.Count, configuration.Provider, configuration.ProviderId, safeModel);
         var context = new AgentToolContext();
         var disabledReplies = 0;
         var planRejections = 0;
@@ -38,6 +43,7 @@ public sealed partial class AgentLoop(
         ChatMessage? final = null;
         try
         {
+            context.Discovery.Restore(session);
             for (var step = 0; step < MaximumSteps; step++)
             {
                 publish(new(AgentEventKind.TurnStart));
@@ -67,7 +73,7 @@ public sealed partial class AgentLoop(
                 if (context.Verified && error != ChatError.None && error != ChatError.Stopped)
                 {
                     // The installation is committed even if the provider fails to write a final answer.
-                    logger.LogWarning("AI summary unavailable after verification. Session={SessionId} Error={Error}", session.Id, error);
+                    logger.LogWarning("AI summary unavailable after verification. ChatId={ChatId} Error={Error}", session.Id, error);
                     error = ChatError.None;
                     reply = reply with { Parts = [new(ChatPartKind.Verification, ChatPartState.Done,
                         string.Join(Environment.NewLine, [context.Created!.Name, context.Target!.PlanLine,
@@ -77,8 +83,11 @@ public sealed partial class AgentLoop(
                 // Some models emit the plan as a complete text answer, then need a separate
                 // generation to request the approval card. Never infer a tool call from text.
                 var followUp = calls.Length == 0 && error == ChatError.None && !context.Closed
-                    && !context.PlanFollowUp && context.Created is null && context.Instances is not null
-                    && context.HasVersions(reply.Parts[0].Text) && !grants.ContainsKey((session.Id, "create_instance"));
+                    && !context.PlanFollowUp && context.Created is null && !context.Discovery.ResolutionFailed
+                    && context.Prepared is null
+                    && context.HasVersions(reply.Parts[0].Text);
+                if (context.Created is null && error == ChatError.None)
+                    context.RecordPlan(reply.Parts[0].Text);
                 if (calls.Length == 0 && !followUp)
                 {
                     final = reply;
@@ -86,8 +95,6 @@ public sealed partial class AgentLoop(
                     break;
                 }
 
-                if (context.Created is null)
-                    context.RecordPlan(reply.Parts[0].Text);
                 context.PlanFollowUp = followUp;
 
                 session = await CommitAsync(session, reply).ConfigureAwait(false);
@@ -106,7 +113,7 @@ public sealed partial class AgentLoop(
                         // The error detail lets the model fix a real omission once. After that,
                         // close tools so a repeated identical rejection cannot loop indefinitely.
                         context.Closed = true;
-                        logger.LogWarning("AI visible plan validation retries exhausted. Session={SessionId} Count={Count}",
+                        logger.LogWarning("AI visible plan validation retries exhausted. ChatId={ChatId} Count={Count}",
                             session.Id, planRejections);
                     }
                     if (context.Verified)
@@ -121,7 +128,7 @@ public sealed partial class AgentLoop(
         {
             error = cancellationToken.IsCancellationRequested ? ChatError.Stopped :
                 ex is ChatException failure ? failure.Error : ChatError.InvalidResponse;
-            logger.LogWarning("AI turn interrupted. Session={SessionId} Error={Error} Type={Type}",
+            logger.LogWarning("AI turn interrupted. ChatId={ChatId} Error={Error} Type={Type}",
                 session.Id, error, ex.GetType().Name);
             publish(new(AgentEventKind.TurnEnd, Error: error));
         }
@@ -129,6 +136,7 @@ public sealed partial class AgentLoop(
         publish(new(AgentEventKind.AgentEnd, Error: error));
         if (final is not null)
         {
+            final = final with { IsFinal = true, ElapsedMs = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds };
             try { session = await CommitAsync(session, final).ConfigureAwait(false); }
             catch (ChatException) { error = ChatError.Storage; }
         }
@@ -143,7 +151,8 @@ public sealed partial class AgentLoop(
             catch (ChatException) { error = ChatError.Storage; }
         }
 
-        logger.LogInformation("AI turn settled. Session={SessionId} Result={Result}", session.Id, error);
+        logger.LogInformation("AI turn settled. ChatId={ChatId} Result={Result} ElapsedMs={ElapsedMs}",
+            session.Id, error, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
         publish(new(AgentEventKind.AgentSettled, Error: error, Session: session));
     }
 
@@ -186,7 +195,7 @@ public sealed partial class AgentLoop(
         catch (Exception ex)
         {
             error = ex is ChatException failure ? failure.Error : ChatError.Network;
-            logger.LogWarning("AI stream failed. Session={SessionId} Error={Error} Type={Type}",
+            logger.LogWarning("AI stream failed. ChatId={ChatId} Error={Error} Type={Type}",
                 session.Id, error, ex.GetType().Name);
         }
         if (error != ChatError.None)
@@ -232,7 +241,7 @@ public sealed partial class AgentLoop(
         }
         catch (Exception ex)
         {
-            logger.LogWarning("AI history write failed. Session={SessionId} Type={Type} Code={Code}",
+            logger.LogWarning("AI history write failed. ChatId={ChatId} Type={Type} Code={Code}",
                 session.Id, ex.GetType().Name, ex.HResult);
             throw new ChatException(ChatError.Storage);
         }

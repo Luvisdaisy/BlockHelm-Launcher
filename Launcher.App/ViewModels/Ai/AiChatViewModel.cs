@@ -25,6 +25,7 @@ public sealed partial class AiChatViewModel(
     ILogger<AiChatViewModel> logger) : ObservableObject
 {
     private ChatSession session = ChatSession.Create();
+    private ChatTurnViewModel? activeTurn;
     private bool initialized;
     private bool instanceChanged;
 
@@ -142,6 +143,25 @@ public sealed partial class AiChatViewModel(
 
     private bool CanSend() => IsIdle && !string.IsNullOrWhiteSpace(Prompt);
 
+    internal async Task SaveProvidersAsync(ChatSettings settings, Guid? keyProviderId = null, string? apiKey = null)
+    {
+        var previous = Configuration.Settings;
+        var requiresIdle = previous.DefaultProvider != settings.DefaultProvider
+            || settings.Providers.Count < previous.Providers.Count
+            || (keyProviderId.HasValue && keyProviderId == previous.DefaultProviderId);
+        // Each model request resolves its key again. Exclude new turns until the save settles.
+        if (requiresIdle && !IsIdle)
+            throw new ChatException(ChatError.Configuration);
+        if (requiresIdle)
+            IsBusy = true;
+        try { await Configuration.SaveAsync(settings, keyProviderId, apiKey); }
+        finally
+        {
+            if (requiresIdle)
+                IsBusy = false;
+        }
+    }
+
     [RelayCommand(CanExecute = nameof(CanSend), IncludeCancelCommand = true)]
     private async Task SendAsync(CancellationToken cancellationToken)
     {
@@ -168,28 +188,31 @@ public sealed partial class AiChatViewModel(
         switch (update.Kind)
         {
             case AgentEventKind.AgentStart:
+                activeTurn = new(live: true);
                 instanceChanged = false;
                 IsGenerating = CanStop = true;
                 break;
-            case AgentEventKind.ToolExecutionStart when update.Message is { } toolMessage:
-                Add(Messages, toolMessage, loop.Decide);
+            case AgentEventKind.MessageStart when update.Message is { Role: ChatRole.User } user:
+                Messages.Add(new UserChatMessageViewModel(user));
                 break;
             case AgentEventKind.Reasoning when update.Message is { } ongoing:
-                if (Messages.LastOrDefault()?.Find(ongoing.Id, update.PartIndex) is { } thinking)
-                    thinking.Status = Strings.Ai_Thinking;
-                break;
-            case AgentEventKind.MessageStart when update.Message is { } message:
-                Add(Messages, message);
+                activeTurn?.ShowReasoning(ongoing.Id, update.PartIndex);
                 break;
             case AgentEventKind.MessageUpdate when update.Message is { } streaming && update.Delta is { } delta:
-                Messages.LastOrDefault()?.Find(streaming.Id, update.PartIndex)?.Append(delta);
+                activeTurn?.Find(streaming.Id, update.PartIndex)?.Append(delta);
                 break;
+            case AgentEventKind.MessageStart:
+            case AgentEventKind.ToolExecutionStart:
             case AgentEventKind.ApprovalRequested:
             case AgentEventKind.ToolExecutionUpdate:
             case AgentEventKind.ToolExecutionEnd:
             case AgentEventKind.MessageEnd:
-                if (update.Message is { } snapshot)
-                    Messages.LastOrDefault()?.Apply(snapshot, loop.Decide);
+                if (update.Message is { Role: not ChatRole.User } snapshot && activeTurn is { } turn)
+                {
+                    turn.Project(snapshot, loop.Decide);
+                    if (Messages.LastOrDefault() != turn)
+                        Messages.Add(turn);
+                }
                 if (update.Kind == AgentEventKind.ToolExecutionEnd && update.Tool?.RequiresApproval == true
                     && (update.Tool.Stage == ToolStage.Completed || update.Message!.Parts.Any(p => p.Kind == ChatPartKind.Rollback)))
                     instanceChanged = true;
@@ -200,7 +223,14 @@ public sealed partial class AiChatViewModel(
                 CanStop = false;
                 break;
             case AgentEventKind.AgentSettled:
-                if (update.Error is ChatError.Storage or ChatError.Audit or ChatError.StepLimit)
+                if (activeTurn is { } finished)
+                {
+                    finished.Settle(update.Error);
+                    if (Messages.LastOrDefault() != finished && update.Error != ChatError.None)
+                        Error = ChatPartViewModel.Describe(update.Error);
+                    activeTurn = null;
+                }
+                else if (update.Error != ChatError.None)
                     Error = ChatPartViewModel.Describe(update.Error);
 
                 if (update.Session is { } saved)
@@ -213,22 +243,41 @@ public sealed partial class AiChatViewModel(
         }
     }
 
-    internal static IEnumerable<ChatMessageViewModel> Arrange(IEnumerable<ChatMessage> messages)
+    internal static IEnumerable<ChatMessageViewModel> Arrange(IReadOnlyList<ChatMessage> messages)
     {
-        var display = new List<ChatMessageViewModel>();
-        foreach (var message in messages)
-            Add(display, message);
-        return display;
-    }
+        for (var i = 0; i < messages.Count;)
+        {
+            if (messages[i].Role == ChatRole.User)
+            {
+                yield return new UserChatMessageViewModel(messages[i++]);
+                continue;
+            }
 
-    // The agent may run many model/tool cycles for a single user question.
-    private static void Add(IList<ChatMessageViewModel> display, ChatMessage message,
-        Func<Guid, ApprovalDecision, bool>? decide = null)
-    {
-        if (message.Role != ChatRole.User && display.LastOrDefault() is { IsUser: false } reply)
-            reply.Apply(message, decide);
-        else
-            display.Add(new(message, decide));
+            // One JSONL session may contain both legacy and newly recorded turns.
+            var start = i;
+            ChatMessage? final = null;
+            while (i < messages.Count && messages[i].Role != ChatRole.User)
+            {
+                if (messages[i] is { Role: ChatRole.Assistant, IsFinal: true })
+                    final = messages[i];
+                i++;
+            }
+            if (final is null)
+            {
+                var legacy = new ChatMessageViewModel(messages[start]);
+                for (var j = start + 1; j < i; j++)
+                    legacy.Apply(messages[j], null);
+                yield return legacy;
+            }
+            else
+            {
+                var turn = new ChatTurnViewModel(live: false);
+                for (var j = start; j < i; j++)
+                    turn.Project(messages[j]);
+                turn.Settle(ChatError.None, final);
+                yield return turn;
+            }
+        }
     }
 
     private void ShowSession(ChatSession saved)

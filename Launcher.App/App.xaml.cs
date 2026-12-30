@@ -154,6 +154,8 @@ public partial class App : System.Windows.Application
             services.AddSingleton<IAgentTool, SearchModsTool>();
             services.AddSingleton<IAgentTool, ModVersionsTool>();
             services.AddSingleton<IAgentTool, InstanceModsTool>();
+            services.AddSingleton<InstancePlanService>();
+            services.AddSingleton<IAgentTool, PrepareInstanceTool>();
             services.AddSingleton<IAgentTool, CreateInstanceTool>();
             services.AddSingleton<IAgentTool, InstallModTool>();
             services.AddSingleton<IAgentToolRegistry, AgentToolRegistry>();

@@ -121,6 +121,23 @@ public sealed class MarkdownViewTests
     }
 
     [Fact]
+    public void AppendingInlineMarkupKeepsTheTailElementAndReformatsItsContent()
+    {
+        RunOnStaThread(() =>
+        {
+            var view = new MarkdownView { Incremental = true, Markdown = "# Ti" };
+            var title = Assert.Single(view.RenderedElements);
+            view.Markdown += "tle\n\nHello **wor";
+            Assert.Same(title, view.RenderedElements[0]);
+            var paragraph = view.RenderedElements[1];
+            view.Markdown += "ld**";
+            Assert.Same(paragraph, view.RenderedElements[1]);
+            Assert.Equal("Hello world", ReadText(paragraph));
+            Assert.Equal(FontWeights.SemiBold, Assert.Single(FindInlines<Span>([paragraph])).FontWeight);
+        });
+    }
+
+    [Fact]
     public void StreamingReusesPrefixCodeAndTableAndResetsForRecycledMessages()
     {
         RunOnStaThread(() =>

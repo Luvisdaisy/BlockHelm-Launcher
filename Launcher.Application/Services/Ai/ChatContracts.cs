@@ -103,7 +103,7 @@ public interface IAgentTool
     string Description { get; }
     JsonElement Parameters { get; }
     bool RequiresApproval { get; }
-    ToolPreview? Preview(JsonElement args, AgentToolContext context) => null;
+    Task<ToolPreview?> PrepareAsync(JsonElement args, AgentToolContext context, CancellationToken ct);
     Task<ToolResult> ExecuteAsync(JsonElement args, AgentToolContext context,
         IProgress<ToolProgress> progress, CancellationToken cancellationToken);
 }

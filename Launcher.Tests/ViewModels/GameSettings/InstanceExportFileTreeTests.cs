@@ -844,7 +844,8 @@ public sealed class InstanceExportFileTreeTests
             int downloadSpeedLimitMbPerSecond = 0,
             bool installFabricApi = true,
             string? fabricApiVersionId = null,
-            string? quiltStandardLibraryVersionId = null) =>
+            string? quiltStandardLibraryVersionId = null,
+            string? expectedMinecraftDirectory = null) =>
             throw new NotSupportedException();
         public Task SaveInstanceAsync(GameInstance instance, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task<GameInstance> RenameInstanceAsync(string instanceDirectory, string? newName, string? newIconSource, CancellationToken cancellationToken = default)

@@ -10,68 +10,53 @@ using Launcher.Domain.Models.Ai;
 
 namespace Launcher.Application.Services.Ai;
 
-public sealed class CreateInstanceTool(IGameInstanceService instances, ISettingsService settings, IModService mods)
-    : AgentTool("create_instance",
-        "Present the active planLine on its own line, instance name and each mod title + exact version number, " +
-        "then request approval for a NEW instance. versionIds contains only selected mod IDs from get_mod_versions. " +
-        "Exclude Minecraft, loader and bundled API.",
-        true, Text("instanceName"), new ToolField("versionIds",
-            new { type = "array", items = new { type = "string" }, maxItems = 32, uniqueItems = true }))
+public sealed class PrepareInstanceTool(InstancePlanService plans)
+    : AgentTool("prepare_instance",
+        "Save a read-only draft for later approval. Pass active targetId, instanceName and selected mod versionIds.",
+        false, Text("targetId"), Text("instanceName"), VersionIds())
 {
-    public override ToolPreview Preview(JsonElement args, AgentToolContext context)
+    public override Task<ToolPreview?> PrepareAsync(JsonElement args, AgentToolContext context, CancellationToken ct) =>
+        plans.PrepareAsync(args, context, false, ct);
+
+    public override Task<ToolResult> ExecuteAsync(JsonElement args, AgentToolContext context,
+        IProgress<ToolProgress> progress, CancellationToken cancellationToken)
     {
-        var target = Target(context);
-        var name = Field(args, "instanceName");
-        if (!VersionDirectoryName.IsSafeDirectoryName(name))
-            throw new ToolException("invalid_instance_name");
-        if (context.Created is not null)
-            throw new ToolException("instance_already_created");
-        if (context.Instances is null)
-            throw new ToolException("list_instances_first");
-        if (context.Instances.Any(instance => string.Equals(instance.Name, name, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(instance.VersionName, name, StringComparison.OrdinalIgnoreCase)))
-            throw new ToolException("duplicate_instance");
-        if (context.ProposedPlan is not { } plan)
-            throw new ToolException("present_visible_plan_first", new { reason = "plan_not_presented" });
-        if (plan.TargetId != target.TargetId || !context.HasVersions(plan.Text))
-            throw new ToolException("present_visible_plan_first",
-                new { reason = "plan_target_line_missing", expectedPlanLine = target.PlanLine });
-        if (!plan.Text.Contains(name, StringComparison.OrdinalIgnoreCase))
-            throw new ToolException("present_visible_plan_first",
-                new { reason = "plan_missing_instance_name", instanceName = name });
-
-        var planned = Choices(args, context);
-        var missing = planned.Where(c => !VisiblePlanMatcher.ContainsLabel(plan.Text, c.Label))
-            .Select(c => c.Label).ToArray();
-        if (missing.Length > 0)
-            throw new ToolException("present_visible_plan_first",
-                new { reason = "plan_missing_mod_label", missing });
-        if (planned.Select(c => c.Project.ProjectId).Distinct().Count() != planned.Length ||
-            planned.Select(c => c.Version.FileName).Distinct(StringComparer.OrdinalIgnoreCase).Count() != planned.Length)
-            throw new ToolException("duplicate_mod");
-        if (planned.Any(c => target.IsFabricApi(c.Project)))
-            throw new ToolException("select_fabric_api_in_target");
-        if (target.Api is null && planned.Any(c => c.Version.RequiredDependencies.Any(d => target.IsFabricApi(d.Project))))
-            throw new ToolException("fabric_api_disabled");
-        return new(name, target.Minecraft, target.LoaderVersion, target.Api?.VersionNumber,
-            PlannedMods: planned.Select(c => c.Label).ToArray(), LoaderKind: target.LoaderKind);
+        var plan = context.Prepared!.Snapshot;
+        return Task.FromResult(ToolResult.Success(new
+        {
+            plan.PlanId, plan.Hash, plan.TargetId, plan.InstanceName, plan.Scope,
+            mods = plan.Mods.Select(m => new { m.ProjectId, m.VersionId, m.Title, m.VersionNumber })
+        }));
     }
+}
 
-    private static ModChoice[] Choices(JsonElement args, AgentToolContext context) =>
-        args.GetProperty("versionIds").EnumerateArray().Select(id =>
-            context.Choices.TryGetValue(id.GetString()!, out var choice) ? choice
-                : throw new ToolException("unknown_version")).ToArray();
+public sealed class CreateInstanceTool(IGameInstanceService instances, ISettingsService settings, IModService mods,
+    InstancePlanService plans)
+    : AgentTool("create_instance",
+        "After list_instances, request approval for a NEW instance. Pass planId alone to resume a draft, or " +
+        "targetId + instanceName + versionIds from get_mod_versions. Exclude Minecraft, loader and bundled API.",
+        true, Text("planId", optional: true), Text("targetId", optional: true),
+        Text("instanceName", optional: true), VersionIds(optional: true))
+{
+    public override Task<ToolPreview?> PrepareAsync(JsonElement args, AgentToolContext context, CancellationToken ct) =>
+        plans.PrepareAsync(args, context, true, ct);
 
     public override async Task<ToolResult> ExecuteAsync(JsonElement args, AgentToolContext context,
         IProgress<ToolProgress> progress, CancellationToken cancellationToken)
     {
-        var preview = Preview(args, context);
-        var target = Target(context);
         var prefs = await settings.LoadAsync(cancellationToken);
+        var build = context.RequireGrant(prefs);
+        if (context.Created is not null)
+            throw new ToolException("instance_already_created");
+        var preview = build.Snapshot;
+        var target = Target(context);
+        var root = prefs.MinecraftDirectory;
+        InstancePlanService.CheckName(await instances.GetStoredInstancesAsync(prefs, cancellationToken), preview.InstanceName);
         var instance = await instances.CreateInstanceAsync(target.Minecraft, target.LoaderKind, target.LoaderVersion,
             preview.InstanceName, new InlineProgress<LauncherProgress>(p => progress.Report(new(ToolStage.Installing, p.Percent))),
             cancellationToken, prefs.DownloadSourcePreference, prefs.DownloadSpeedLimitMbPerSecond,
-            installFabricApi: target.Api is not null, fabricApiVersionId: target.Api?.VersionId);
+            installFabricApi: target.Api is not null, fabricApiVersionId: target.Api?.VersionId,
+            expectedMinecraftDirectory: root);
 
         // Only the instance returned by this call can be rolled back. Never resolve a deletion by model-provided name.
         context.Created = instance;
@@ -81,8 +66,9 @@ public sealed class CreateInstanceTool(IGameInstanceService instances, ISettings
             await EnsureCurrentAsync(instances, settings, instance, CancellationToken.None);
             return await instances.DeleteInstanceAsync(instance, CancellationToken.None);
         };
-        foreach (var choice in Choices(args, context))
-            context.Plan.Add(choice.Version.VersionId, choice);
+        if (instance.Name != preview.InstanceName || instance.MinecraftVersion != preview.Minecraft ||
+            instance.Loader != preview.LoaderKind || instance.LoaderVersion != preview.LoaderVersion)
+            throw new ToolException("instance_changed");
         var initial = await mods.GetModsAsync(instance, cancellationToken);
         context.ExpectedFiles.UnionWith(initial.Where(m => m.IsEnabled).Select(m => m.FileName));
         if (target.Api is not null && context.ExpectedFiles.Count == 0)
@@ -90,7 +76,7 @@ public sealed class CreateInstanceTool(IGameInstanceService instances, ISettings
 
         return ToolResult.Success(new
         {
-            created = instance.Name, target = target.Details,
+            created = instance.Name, preview.PlanId, preview.Hash, target = target.Details,
             files = context.ExpectedFiles, pending = context.RemainingVersionIds
         }, new(instance.Name, initial.Select(m => target.Api is null
             ? m.FileName : $"{m.FileName} {target.Api.VersionNumber}").ToArray()));
@@ -107,14 +93,9 @@ public sealed class InstallModTool(IGameInstanceService instances, ISettingsServ
     {
         var name = Field(args, "instanceName");
         var versionId = Field(args, "versionId");
-        if (context.Created is null || context.Created.Name != name || context.Verified)
-            throw new ToolException("new_instance_required");
-        if (!context.Plan.TryGetValue(versionId, out var choice))
-            throw new ToolException("version_not_in_approved_plan");
-        if (context.Installed.Contains(versionId))
-            throw new ToolException("already_installed");
+        var choice = context.ApprovedMod(name, versionId);
         return new(name, Mod: choice.Project.Title, Version: choice.Version.VersionNumber,
-            Size: choice.Version.ExpectedFileSize);
+            Size: choice.Version.ExpectedFileSize, Plan: context.Approved!.Snapshot);
     }
 
     public override async Task<ToolResult> ExecuteAsync(JsonElement args, AgentToolContext context,
@@ -122,7 +103,8 @@ public sealed class InstallModTool(IGameInstanceService instances, ISettingsServ
     {
         var preview = Preview(args, context);
         var instance = context.Created!;
-        var version = context.Plan[Field(args, "versionId")].Version;
+        var build = context.RequireGrant(await settings.LoadAsync(cancellationToken));
+        var version = build.Choices[Field(args, "versionId")].Version;
         await EnsureCurrentAsync(instances, settings, instance, cancellationToken);
         var before = await mods.GetModsAsync(instance, cancellationToken);
         var present = before.Where(m => m.IsEnabled).Select(m => m.FileName).ToHashSet(StringComparer.OrdinalIgnoreCase);

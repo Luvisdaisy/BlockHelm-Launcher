@@ -53,6 +53,20 @@
                 <Setter Property="IsEnabled" Value="{Binding CanSetDefault}" />
                 <Setter Property="CommandParameter" Value="{Binding}" />
             </Style>
+            <Style x:Key="ProviderDefault" TargetType="Button" BasedOn="{StaticResource MakeDefault}">
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding DataContext.Chat.IsIdle, RelativeSource={RelativeSource AncestorType=ListBox}}" Value="False">
+                        <Setter Property="IsEnabled" Value="False" />
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+            <Style x:Key="ProviderControls" TargetType="FrameworkElement">
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding Detail.IsDefault}" Value="True">
+                        <Setter Property="IsEnabled" Value="{Binding Chat.IsIdle}" />
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
             <Style x:Key="Enable" TargetType="CheckBox" BasedOn="{StaticResource LauncherSwitchToggleButtonStyle}">
                 <Setter Property="ToolTip" Value="{x:Static res:Strings.Ai_Enabled}" />
                 <Setter Property="CommandParameter" Value="{Binding}" />
@@ -74,8 +88,9 @@
                 <Border Style="{StaticResource SectionFieldSurfaceStyle}" Margin="0,0,12,8">
                     <DockPanel>
                         <CheckBox DockPanel.Dock="Right" Style="{StaticResource Enable}" IsChecked="{Binding Entry.Enabled, Mode=OneWay}"
+                                  IsEnabled="{Binding DataContext.Chat.IsIdle, RelativeSource={RelativeSource AncestorType=ListBox}}"
                                   Command="{Binding DataContext.ToggleProviderCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" />
-                        <Button DockPanel.Dock="Right" Style="{StaticResource MakeDefault}"
+                        <Button DockPanel.Dock="Right" Style="{StaticResource ProviderDefault}"
                                 Command="{Binding DataContext.DefaultProviderCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" />
                         <Button DockPanel.Dock="Right" Style="{StaticResource Action}" Content="{x:Static res:Strings.Ai_Details}"
                                 Command="{Binding DataContext.ShowProviderCommand, RelativeSource={RelativeSource AncestorType=ListBox}}"
@@ -98,6 +113,8 @@
     </UserControl.Resources>
     <Grid Margin="12,70,0,0" MaxWidth="{StaticResource DetailPageContentMaxWidth}">
         <DockPanel IsEnabled="{Binding CanInteract}">
+            <TextBlock DockPanel.Dock="Top" Style="{StaticResource Note}" Text="{x:Static res:Strings.Ai_ProviderBusy}"
+                       Visibility="{Binding Chat.IsGenerating, Converter={StaticResource Visible}}" />
             <TextBlock DockPanel.Dock="Top" Style="{StaticResource Failure}" />
             <TextBlock DockPanel.Dock="Top" Style="{StaticResource Working}" />
             <Grid>
@@ -155,13 +172,18 @@
                         <DockPanel>
                             <Button DockPanel.Dock="Left" Content="{x:Static res:Strings.Back_Button}" Command="{Binding ShowProvidersCommand}"
                                     Margin="0,0,12,0" Style="{StaticResource LauncherDialogButtonStyle}" />
-                            <Button DockPanel.Dock="Right" Style="{StaticResource Action}" Content="{x:Static res:Strings.Ai_EditProvider}"
-                                    Command="{Binding EditProviderCommand}" />
+                            <Button DockPanel.Dock="Right" Style="{StaticResource LauncherDangerDialogButtonStyle}"
+                                    Margin="{StaticResource DialogTrailingButtonMargin}" Content="{x:Static res:Strings.Ai_DeleteProvider}"
+                                    Command="{Binding AskDeleteProviderCommand}" IsEnabled="{Binding Chat.IsIdle}" />
+                            <Border DockPanel.Dock="Right" Style="{StaticResource ProviderControls}">
+                                <Button Style="{StaticResource Action}" Content="{x:Static res:Strings.Ai_EditProvider}"
+                                        Command="{Binding EditProviderCommand}" />
+                            </Border>
                             <TextBlock Text="{Binding Detail.Title}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                                        Foreground="{DynamicResource Brush.Text.Primary}" FontSize="17" FontWeight="SemiBold" />
                         </DockPanel>
                         <TextBlock Style="{StaticResource Note}" Text="{Binding Detail.Entry.BaseUrl}" />
-                        <DockPanel Margin="0,8,0,0">
+                        <DockPanel Margin="0,8,0,0" Style="{StaticResource ProviderControls}">
                             <Button DockPanel.Dock="Right" Style="{StaticResource LauncherPrimaryDialogButtonStyle}"
                                     Content="{x:Static res:Strings.Ai_AddModels}" Command="{Binding SearchModelsCommand}" />
                             <TextBlock Text="{Binding Detail.Summary}" Style="{StaticResource Note}" VerticalAlignment="Center" />
@@ -169,21 +191,23 @@
                         <TextBlock Style="{StaticResource Note}" Text="{x:Static res:Strings.Ai_EmptyModels}"
                                    Visibility="{Binding NeedsModel, Converter={StaticResource Visible}}" />
                     </StackPanel>
-                    <ListBox Style="{StaticResource AiList}" ItemsSource="{Binding Models}">
-                        <ListBox.ItemTemplate>
-                            <DataTemplate>
-                                <Border Style="{StaticResource SectionFieldSurfaceStyle}" Margin="0,0,12,8">
-                                    <DockPanel>
-                                        <CheckBox DockPanel.Dock="Right" Style="{StaticResource Enable}" IsChecked="{Binding Model.Enabled, Mode=OneWay}"
-                                                  Command="{Binding DataContext.ToggleModelCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" />
-                                        <Button DockPanel.Dock="Right" Style="{StaticResource MakeDefault}"
-                                                Command="{Binding DataContext.DefaultModelCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" />
-                                        <TextBlock Style="{StaticResource SettingsOptionTextStyle}" Text="{Binding Model.Id}" />
-                                    </DockPanel>
-                                </Border>
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
+                    <Border Style="{StaticResource ProviderControls}">
+                        <ListBox Style="{StaticResource AiList}" ItemsSource="{Binding Models}">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Style="{StaticResource SectionFieldSurfaceStyle}" Margin="0,0,12,8">
+                                        <DockPanel>
+                                            <CheckBox DockPanel.Dock="Right" Style="{StaticResource Enable}" IsChecked="{Binding Model.Enabled, Mode=OneWay}"
+                                                      Command="{Binding DataContext.ToggleModelCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" />
+                                            <Button DockPanel.Dock="Right" Style="{StaticResource MakeDefault}"
+                                                    Command="{Binding DataContext.DefaultModelCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" />
+                                            <TextBlock Style="{StaticResource SettingsOptionTextStyle}" Text="{Binding Model.Id}" />
+                                        </DockPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </Border>
                 </DockPanel>
             </Grid>
         </DockPanel>
@@ -199,16 +223,15 @@
                     <StackPanel IsEnabled="{Binding CanEdit}">
                         <StackPanel DataContext="{Binding Draft}">
                             <TextBlock Style="{StaticResource DialogTitleTextStyle}" Text="{Binding Title}" />
-                            <StackPanel Visibility="{Binding IsNew, Converter={StaticResource Visible}}">
-                                <TextBlock Style="{StaticResource Note}" Text="{x:Static res:Strings.Ai_Preset}" />
-                                <controls:AnimatedComboBox Style="{StaticResource LauncherComboBoxStyle}"
-                                                           ItemsSource="{Binding Presets}" SelectedItem="{Binding Preset, Mode=TwoWay}" />
-                            </StackPanel>
-                            <StackPanel Visibility="{Binding IsExisting, Converter={StaticResource Visible}}">
-                                <TextBlock Style="{StaticResource Note}" Text="{x:Static res:Strings.Ai_ProviderName}" />
-                                <TextBox Style="{StaticResource LauncherDialogTextBoxStyle}" MaxLength="80"
-                                         Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" />
-                            </StackPanel>
+                            <TextBlock Style="{StaticResource Note}" Text="{x:Static res:Strings.Ai_Preset}" />
+                            <controls:AnimatedComboBox Style="{StaticResource LauncherComboBoxStyle}"
+                                                       ItemsSource="{Binding Presets}" SelectedItem="{Binding Preset, Mode=TwoWay}" />
+                            <TextBlock Style="{StaticResource Note}" Text="{x:Static res:Strings.Ai_ProviderName}" />
+                            <TextBox Style="{StaticResource LauncherDialogTextBoxStyle}" MaxLength="80"
+                                     Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBlock Style="{StaticResource Note}" Text="{x:Static res:Strings.Ai_Protocol}" />
+                            <controls:AnimatedComboBox Style="{StaticResource LauncherComboBoxStyle}" ItemsSource="{Binding Protocols}"
+                                                       SelectedValuePath="Protocol" SelectedValue="{Binding Protocol, Mode=TwoWay}" />
                             <StackPanel Visibility="{Binding ShowUrl, Converter={StaticResource Visible}}">
                                 <TextBlock Style="{StaticResource Note}" Text="{x:Static res:Strings.Ai_BaseUrl}" />
                                 <TextBox Style="{StaticResource LauncherDialogTextBoxStyle}" Text="{Binding BaseUrl, UpdateSourceTrigger=PropertyChanged}" />
@@ -237,8 +260,10 @@
                     <Button Style="{StaticResource LauncherDialogButtonStyle}" Content="{x:Static res:Strings.Ai_TestConnection}"
                             Command="{Binding TestConnectionCommand}" />
                     <Button Style="{StaticResource Action}" Content="{x:Static res:Strings.Cancel_Button}" Command="{Binding CloseDialogCommand}" />
-                    <Button Style="{StaticResource LauncherPrimaryDialogButtonStyle}" Margin="{StaticResource DialogTrailingButtonMargin}"
-                            Content="{x:Static res:Strings.Ai_Save}" Command="{Binding SaveProviderCommand}" />
+                    <Border Style="{StaticResource ProviderControls}">
+                        <Button Style="{StaticResource LauncherPrimaryDialogButtonStyle}" Margin="{StaticResource DialogTrailingButtonMargin}"
+                                Content="{x:Static res:Strings.Ai_Save}" Command="{Binding SaveProviderCommand}" />
+                    </Border>
                 </WrapPanel>
             </Grid>
         </controls:DialogHost>
@@ -258,8 +283,10 @@
                 <StackPanel DockPanel.Dock="Bottom" Style="{StaticResource DialogFooterStyle}" Margin="0,16,0,0" IsEnabled="{Binding CanEdit}">
                     <Button Style="{StaticResource LauncherDialogButtonStyle}" Content="{x:Static res:Strings.Cancel_Button}"
                             Command="{Binding CloseDialogCommand}" />
-                    <Button Style="{StaticResource LauncherPrimaryDialogButtonStyle}" Margin="{StaticResource DialogTrailingButtonMargin}"
-                            Content="{x:Static res:Strings.Ai_AddSelected}" Command="{Binding AddModelsCommand}" />
+                    <Border Style="{StaticResource ProviderControls}">
+                        <Button Style="{StaticResource LauncherPrimaryDialogButtonStyle}" Margin="{StaticResource DialogTrailingButtonMargin}"
+                                Content="{x:Static res:Strings.Ai_AddSelected}" Command="{Binding AddModelsCommand}" />
+                    </Border>
                 </StackPanel>
                 <ListBox ItemsSource="{Binding Results}" Style="{StaticResource AiList}" MaxHeight="260" IsEnabled="{Binding CanEdit}">
                     <ListBox.ItemTemplate>
@@ -270,6 +297,21 @@
                     </ListBox.ItemTemplate>
                 </ListBox>
             </DockPanel>
+        </controls:DialogHost>
+
+        <controls:DialogHost DialogWidth="420" IsOpen="{Binding IsDeletingProvider}">
+            <StackPanel Margin="24" KeyboardNavigation.TabNavigation="Cycle">
+                <TextBlock Style="{StaticResource DialogTitleTextStyle}" Text="{x:Static res:Strings.Ai_DeleteProvider}" />
+                <TextBlock Style="{StaticResource Note}" Text="{Binding DeleteProviderWarning}" />
+                <TextBlock Style="{StaticResource Failure}" />
+                <StackPanel Style="{StaticResource DialogFooterStyle}" Margin="0,18,0,0" IsEnabled="{Binding CanEdit}">
+                    <Button Style="{StaticResource LauncherDialogButtonStyle}" Content="{x:Static res:Strings.Cancel_Button}"
+                            Command="{Binding CloseDialogCommand}" />
+                    <Button Style="{StaticResource LauncherDangerDialogButtonStyle}" Margin="{StaticResource DialogTrailingButtonMargin}"
+                            Content="{x:Static res:Strings.Ai_DeleteProvider}" Command="{Binding ConfirmDeleteProviderCommand}"
+                            IsEnabled="{Binding Chat.IsIdle}" />
+                </StackPanel>
+            </StackPanel>
         </controls:DialogHost>
 
         <controls:DialogHost DialogWidth="420" IsOpen="{Binding IsClearing}">

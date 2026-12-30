@@ -272,7 +272,8 @@ public sealed class InstanceManagementViewModelTests : TestTempDirectory
             int downloadSpeedLimitMbPerSecond = 0,
             bool installFabricApi = true,
             string? fabricApiVersionId = null,
-            string? quiltStandardLibraryVersionId = null) => throw new NotSupportedException();
+            string? quiltStandardLibraryVersionId = null,
+            string? expectedMinecraftDirectory = null) => throw new NotSupportedException();
 
         public Task SaveInstanceAsync(GameInstance instance, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
@@ -341,7 +342,8 @@ public sealed class InstanceManagementViewModelTests : TestTempDirectory
             int downloadSpeedLimitMbPerSecond = 0,
             bool installFabricApi = true,
             string? fabricApiVersionId = null,
-            string? quiltStandardLibraryVersionId = null) => throw new NotSupportedException();
+            string? quiltStandardLibraryVersionId = null,
+            string? expectedMinecraftDirectory = null) => throw new NotSupportedException();
 
         public Task SaveInstanceAsync(GameInstance instance, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();

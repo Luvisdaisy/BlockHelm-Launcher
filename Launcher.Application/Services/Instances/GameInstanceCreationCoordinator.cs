@@ -74,7 +74,8 @@ internal sealed class GameInstanceCreationCoordinator
         int downloadSpeedLimitMbPerSecond,
         bool installFabricApi,
         string? fabricApiVersionId,
-        string? quiltStandardLibraryVersionId)
+        string? quiltStandardLibraryVersionId,
+        string? expectedMinecraftDirectory = null)
     {
         using var diagnosticOperation = DownloadDiagnostics.BeginOperation(logger, "InstanceInstall");
         if (!providers.TryGetValue(loader, out var provider) || !provider.IsImplemented)
@@ -88,6 +89,8 @@ internal sealed class GameInstanceCreationCoordinator
             name);
 
         var settings = await settingsService.LoadAsync(cancellationToken).ConfigureAwait(false);
+        if (expectedMinecraftDirectory is not null && !PathsEqual(expectedMinecraftDirectory, settings.MinecraftDirectory))
+            throw new GameInstanceMutationConflictException(expectedMinecraftDirectory, minecraftVersion);
         var cardProgress = progress is null
             ? null
             : new InstallCardProgressMapper(

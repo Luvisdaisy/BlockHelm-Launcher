@@ -33,6 +33,9 @@ public sealed partial class AiSettingsViewModel
     [ObservableProperty, NotifyPropertyChangedFor(nameof(CanInteract))]
     private bool isEditing;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(CanInteract))]
+    private bool isDeletingProvider;
+    [ObservableProperty] private string deleteProviderWarning = string.Empty;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanInteract))]
     private bool isSearching;
     [ObservableProperty] private string query = string.Empty;
 
@@ -42,6 +45,44 @@ public sealed partial class AiSettingsViewModel
     };
 
     partial void OnQueryChanged(string value) => filtered?.Refresh();
+
+    [RelayCommand]
+    private void AskDeleteProvider()
+    {
+        if (!CanInteract || !Chat.IsIdle || Detail is null)
+            return;
+        Error = string.Empty;
+        DeleteProviderWarning = string.Format(Strings.Ai_DeleteProviderWarning, Detail.Title);
+        if (Detail.IsDefault)
+        {
+            var fallback = Saved.WithoutProvider(Detail.Entry.Id).DefaultProvider;
+            DeleteProviderWarning += Environment.NewLine + (fallback is null
+                ? Strings.Ai_NoFallback : string.Format(Strings.Ai_DefaultFallback, Card(fallback).Title));
+        }
+        IsDeletingProvider = true;
+    }
+
+    [RelayCommand]
+    private Task ConfirmDeleteProviderAsync() => RunAsync(async () =>
+    {
+        if (!IsDeletingProvider || !Chat.IsIdle || Detail is null)
+            return;
+        var id = Detail.Entry.Id;
+        logger.LogInformation("Removing AI provider. ProviderId={ProviderId} Default={Default}", id, Detail.IsDefault);
+        await SaveAsync(Saved.WithoutProvider(id));
+        if (edits.Remove(id, out var edit))
+            edit.UpdateKey("");
+        if (Draft?.Id == id)
+            Draft = null;
+        status.Remove(id);
+        if (catalogId == id)
+        {
+            catalogId = null;
+            catalog = null;
+        }
+        IsDeletingProvider = false;
+        logger.LogInformation("AI provider removed. ProviderId={ProviderId}", id);
+    });
 
     [RelayCommand]
     private void AddProvider()
@@ -114,7 +155,7 @@ public sealed partial class AiSettingsViewModel
     {
         var draft = Draft!;
         var entry = draft.Build(Detail?.Entry);
-        await Chat.Configuration.SaveAsync(Saved.WithProvider(entry), draft.Id, draft.KeyInput);
+        await Chat.SaveProvidersAsync(Saved.WithProvider(entry), draft.Id, draft.KeyInput);
         if (draft.IsNew)
             newDraft = null;
         else

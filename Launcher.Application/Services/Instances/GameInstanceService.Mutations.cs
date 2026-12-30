@@ -42,7 +42,8 @@ public async Task<GameInstance> CreateInstanceAsync(
         int downloadSpeedLimitMbPerSecond = 0,
         bool installFabricApi = true,
         string? fabricApiVersionId = null,
-        string? quiltStandardLibraryVersionId = null)
+        string? quiltStandardLibraryVersionId = null,
+        string? expectedMinecraftDirectory = null)
     {
         return await creationCoordinator.CreateAsync(
                 minecraftVersion,
@@ -55,7 +56,8 @@ public async Task<GameInstance> CreateInstanceAsync(
                 downloadSpeedLimitMbPerSecond,
                 installFabricApi,
                 fabricApiVersionId,
-                quiltStandardLibraryVersionId)
+                quiltStandardLibraryVersionId,
+                expectedMinecraftDirectory)
             .ConfigureAwait(false);
     }
 

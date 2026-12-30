@@ -49,7 +49,7 @@ public sealed class JsonlChatSessionStore(LauncherPathProvider paths, ILogger<Js
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
                 {
-                    logger.LogWarning("Skipping unreadable AI session. Session={SessionId} Type={Type}", id, ex.GetType().Name);
+                    logger.LogWarning("Skipping unreadable AI session. ChatId={ChatId} Type={Type}", id, ex.GetType().Name);
                 }
             }
 
@@ -137,7 +137,7 @@ public sealed class JsonlChatSessionStore(LauncherPathProvider paths, ILogger<Js
 
             var path = SessionPath(id);
             var temporary = $"{path}.{Guid.NewGuid():N}.tmp";
-            logger.LogInformation("Renaming AI session. Session={SessionId}", id);
+            logger.LogInformation("Renaming AI session. ChatId={ChatId}", id);
             // Keep appenders out until the atomic replacement. Copy the message bytes verbatim.
             using var source = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Delete);
             ReadLastId(source);
@@ -157,7 +157,7 @@ public sealed class JsonlChatSessionStore(LauncherPathProvider paths, ILogger<Js
                 }
                 cancellationToken.ThrowIfCancellationRequested();
                 File.Replace(temporary, path, null);
-                logger.LogInformation("Renamed AI session. Session={SessionId}", id);
+                logger.LogInformation("Renamed AI session. ChatId={ChatId}", id);
             }
             finally
             {
@@ -168,9 +168,9 @@ public sealed class JsonlChatSessionStore(LauncherPathProvider paths, ILogger<Js
     public Task DeleteAsync(Guid id, CancellationToken cancellationToken = default) =>
         MutateAsync(() =>
         {
-            logger.LogInformation("Deleting AI session. Session={SessionId}", id);
+            logger.LogInformation("Deleting AI session. ChatId={ChatId}", id);
             File.Delete(SessionPath(id));
-            logger.LogInformation("Deleted AI session. Session={SessionId}", id);
+            logger.LogInformation("Deleted AI session. ChatId={ChatId}", id);
         }, cancellationToken);
 
     public Task ClearAsync(CancellationToken cancellationToken = default) =>

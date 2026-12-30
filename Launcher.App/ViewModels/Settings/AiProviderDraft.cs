@@ -16,8 +16,19 @@ public sealed record AiPreset(string Name, string? Url, ChatProvider Protocol = 
     public override string ToString() => Name;
 }
 
+public sealed record AiProtocolOption(ChatProvider Protocol, string Name)
+{
+    public override string ToString() => Name;
+}
+
 public sealed partial class AiProviderDraft : ObservableObject
 {
+    public IReadOnlyList<AiProtocolOption> Protocols { get; } =
+    [
+        new(ChatProvider.OpenAiCompatible, Strings.Ai_ProviderOpenAi),
+        new(ChatProvider.Unsloth, Strings.Ai_ProviderLocal)
+    ];
+
     public IReadOnlyList<AiPreset> Presets { get; } =
     [
         new(Strings.Ai_OpenAi, "https://api.openai.com/v1"),
@@ -37,7 +48,8 @@ public sealed partial class AiProviderDraft : ObservableObject
         Id = entry?.Id ?? Guid.NewGuid();
         preset = entry is null ? Presets[0] : Presets.FirstOrDefault(p => p.Url == entry.BaseUrl) ?? Presets[^1];
         baseUrl = entry?.BaseUrl ?? preset.Url!;
-        name = entry?.Name ?? "";
+        name = entry?.Name ?? preset.Name;
+        protocol = entry?.Protocol ?? preset.Protocol;
     }
 
     public Guid Id { get; }
@@ -60,11 +72,20 @@ public sealed partial class AiProviderDraft : ObservableObject
     private AiPreset preset;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HasSavedKey), nameof(KeyHint), nameof(EndpointChanged))]
     private string baseUrl;
+    [ObservableProperty] private ChatProvider protocol;
     [ObservableProperty] private string name;
     [ObservableProperty] private bool removeKey;
     [ObservableProperty] private int keyRevision;
 
-    partial void OnPresetChanged(AiPreset value) => BaseUrl = value.Url ?? "";
+    partial void OnPresetChanged(AiPreset? oldValue, AiPreset newValue)
+    {
+        if (string.IsNullOrWhiteSpace(Name) || Name == oldValue?.Name)
+            Name = newValue.Url is null ? "" : newValue.Name;
+        Protocol = newValue.Protocol;
+        BaseUrl = newValue.Url ?? (IsNew ? "" : BaseUrl);
+    }
+
+    partial void OnProtocolChanged(ChatProvider value) => SetTestResult(null);
 
     partial void OnBaseUrlChanged(string value)
     {
@@ -105,8 +126,10 @@ public sealed partial class AiProviderDraft : ObservableObject
         if (original?.HasApiKey == true && !HasSavedKey && draftKey is null && !RemoveKey)
             throw new ChatException(ChatError.Configuration);
 
-        if (current is not null)
-            return current with { Name = Name, BaseUrl = BaseUrl };
-        return new(Id, Preset.Url is null ? "" : Preset.Name, BaseUrl, Preset.Protocol, []);
+        if (current?.Id != original?.Id)
+            throw new ChatException(ChatError.Configuration);
+        return current is null
+            ? new(Id, Name.Trim(), BaseUrl, Protocol, [])
+            : current with { Name = Name.Trim(), BaseUrl = BaseUrl, Protocol = Protocol };
     }
 }

@@ -62,10 +62,8 @@
                             Visibility="{Binding NeedsApproval, Converter={StaticResource VisibleWhenTrue}}">
                     <TextBlock Style="{StaticResource Hint}" Text="{x:Static res:Strings.Ai_ApprovalHint}" />
                     <WrapPanel>
-                        <Button Command="{Binding AllowOnceCommand}" Content="{x:Static res:Strings.Ai_AllowOnce}"
+                        <Button Command="{Binding AllowOnceCommand}" Content="{x:Static res:Strings.Ai_AllowBuild}"
                                 Margin="0,6,8,0" Padding="12,0" Style="{StaticResource LauncherPrimaryDialogButtonStyle}" />
-                        <Button Command="{Binding AllowSessionCommand}" Content="{x:Static res:Strings.Ai_AllowSession}"
-                                Margin="0,6,8,0" Padding="12,0" Style="{StaticResource LauncherDialogButtonStyle}" />
                         <Button Command="{Binding RejectCommand}" Content="{x:Static res:Strings.Ai_Deny}"
                                 Margin="0,6,0,0" Padding="12,0" Style="{StaticResource LauncherDialogButtonStyle}" />
                     </WrapPanel>
@@ -99,55 +97,137 @@
             </DataTemplate.Triggers>
         </DataTemplate>
 
-        <DataTemplate DataType="{x:Type vm:ChatPartViewModel}">
-            <StackPanel>
-                <ContentPresenter Content="{Binding ToolGroup}" />
-                <controls:MarkdownView Incremental="True" Markdown="{Binding Text}"
-                                       CopyCodeCommand="{Binding DataContext.CopyCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" />
-                <TextBlock Text="{Binding Status}" Style="{StaticResource Hint}" />
-                <Button HorizontalAlignment="Left" ToolTip="{x:Static res:Strings.Ai_Copy}"
-                        Command="{Binding DataContext.CopyCommand, RelativeSource={RelativeSource AncestorType=ListBox}}"
-                        CommandParameter="{Binding Text}">
-                    <Button.Style>
-                        <Style TargetType="Button" BasedOn="{StaticResource InlineIconButtonStyle}">
-                            <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Secondary}" />
-                            <Setter Property="Width" Value="26" />
-                            <Setter Property="Height" Value="26" />
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding Text}" Value="">
-                                    <Setter Property="Visibility" Value="Collapsed" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </Button.Style>
-                    <controls:SvgIcon IconKey="general/general_copy" Style="{StaticResource ButtonIcon}" />
-                </Button>
+        <Style x:Key="CopyMessage" TargetType="Button" BasedOn="{StaticResource InlineIconButtonStyle}">
+            <Setter Property="Width" Value="26" />
+            <Setter Property="Height" Value="26" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Secondary}" />
+            <Setter Property="ToolTip" Value="{x:Static res:Strings.Ai_Copy}" />
+            <Setter Property="AutomationProperties.Name" Value="{x:Static res:Strings.Ai_Copy}" />
+            <Setter Property="Command" Value="{Binding DataContext.CopyCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" />
+            <Setter Property="ContentTemplate">
+                <Setter.Value>
+                    <DataTemplate>
+                        <controls:SvgIcon IconKey="general/general_copy" Style="{StaticResource ButtonIcon}" />
+                    </DataTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="CommandParameter" Value="">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <DataTemplate DataType="{x:Type vm:UserChatMessageViewModel}">
+            <StackPanel Margin="40,10,12,5" HorizontalAlignment="Right">
+                <Border Padding="14,10,14,10" Background="{DynamicResource Brush.Accent.Selection}"
+                        CornerRadius="{StaticResource LauncherCornerRadiusLarge}">
+                    <TextBox Text="{Binding Text, Mode=OneWay}" IsReadOnly="True" IsReadOnlyCaretVisible="False"
+                             IsTabStop="False" AcceptsReturn="True" TextWrapping="Wrap"
+                             Background="Transparent" BorderThickness="0" Padding="0"
+                             FontFamily="{DynamicResource LauncherFontFamily}" FontSize="14"
+                             Foreground="{DynamicResource Brush.Text.Primary}"
+                             SelectionBrush="{DynamicResource LauncherAccentBrush}"
+                             VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled"
+                             FocusVisualStyle="{x:Null}" PreviewMouseWheel="UserMessage_OnPreviewMouseWheel" />
+                </Border>
+                <Button Style="{StaticResource CopyMessage}" CommandParameter="{Binding Text}"
+                        HorizontalAlignment="Right" Margin="0,3,0,0" />
             </StackPanel>
         </DataTemplate>
 
+        <DataTemplate x:Key="AssistantAuthor">
+            <StackPanel Orientation="Horizontal">
+                <controls:SvgIcon IconKey="main_menu_ai" Width="18" Height="18"
+                                  Foreground="{DynamicResource LauncherAccentBrush}" />
+                <TextBlock Margin="7,0,0,0" Text="{Binding Author}" FontSize="13" FontWeight="SemiBold"
+                           Foreground="{DynamicResource Brush.Text.Primary}" />
+            </StackPanel>
+        </DataTemplate>
+
+        <!-- Unmarked historical replies retain their per-message copy actions. -->
         <DataTemplate DataType="{x:Type vm:ChatMessageViewModel}">
-            <Border x:Name="Bubble" Padding="14,10,14,6" Margin="0,5,12,5"
-                    Visibility="{Binding IsVisible, Converter={StaticResource VisibleWhenTrue}}"
-                    CornerRadius="{StaticResource LauncherCornerRadiusLarge}">
-                <StackPanel>
-                    <StackPanel x:Name="Author" Margin="0,0,0,7" Orientation="Horizontal">
-                        <controls:SvgIcon x:Name="AuthorIcon" IconKey="main_menu_ai" Width="18" Height="18"
-                                          Foreground="{DynamicResource LauncherAccentBrush}" />
-                        <TextBlock Margin="7,0,0,0" Text="{Binding Author}" FontSize="13" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource Brush.Text.Primary}" />
-                    </StackPanel>
-                    <ItemsControl ItemsSource="{Binding Parts}" />
-                    <TextBlock Style="{StaticResource Hint}" Text="{Binding Usage}" TextWrapping="NoWrap"
-                               TextTrimming="CharacterEllipsis" />
-                </StackPanel>
-            </Border>
+            <StackPanel Margin="14,15,26,11" Visibility="{Binding IsVisible, Converter={StaticResource VisibleWhenTrue}}">
+                <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource AssistantAuthor}" Margin="0,0,0,7" />
+                <ItemsControl ItemsSource="{Binding Parts}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel>
+                                <ContentPresenter Content="{Binding ToolGroup}" />
+                                <controls:MarkdownView Incremental="True" Markdown="{Binding Text}"
+                                    CopyCodeCommand="{Binding DataContext.CopyCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" />
+                                <TextBlock Text="{Binding Status}" Style="{StaticResource Hint}" />
+                                <Button Style="{StaticResource CopyMessage}" CommandParameter="{Binding Text}" HorizontalAlignment="Left" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Style="{StaticResource Hint}" Text="{Binding Usage}" TextWrapping="NoWrap"
+                           TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+        </DataTemplate>
+
+        <DataTemplate DataType="{x:Type vm:ChatPartViewModel}">
+            <StackPanel>
+                <ContentPresenter Content="{Binding ToolGroup}" />
+                <controls:MarkdownView Incremental="True" Markdown="{Binding Text}" />
+                <TextBlock x:Name="Status" Text="{Binding Status}" Style="{StaticResource Hint}" />
+            </StackPanel>
             <DataTemplate.Triggers>
-                <DataTrigger Binding="{Binding IsUser}" Value="True">
-                    <Setter TargetName="Author" Property="Visibility" Value="Collapsed" />
-                    <Setter TargetName="Bubble" Property="Background" Value="{DynamicResource Brush.Accent.Selection}" />
-                    <Setter TargetName="Bubble" Property="HorizontalAlignment" Value="Right" />
-                    <Setter TargetName="Bubble" Property="Margin" Value="40,10,12,5" />
+                <DataTrigger Binding="{Binding State}" Value="Streaming">
+                    <Setter TargetName="Status" Property="Text" Value="{x:Static res:Strings.Ai_GeneratingReply}" />
                 </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <DataTemplate DataType="{x:Type vm:ChatTurnViewModel}">
+            <StackPanel Margin="14,11,26,11">
+                <DockPanel Height="26" Margin="0,0,0,4">
+                    <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource AssistantAuthor}"
+                                      VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <Button Style="{StaticResource InlineIconButtonStyle}" Command="{Binding ToggleCommand}"
+                            Width="Auto" Height="26" HorizontalAlignment="Left"
+                            IsHitTestVisible="{Binding IsSettled}" Focusable="{Binding IsSettled}"
+                            ToolTip="{Binding ToggleHint}" AutomationProperties.Name="{Binding Header}"
+                            Foreground="{DynamicResource Brush.Text.Secondary}">
+                        <StackPanel Orientation="Horizontal" Margin="5,0">
+                            <TextBlock Text="{Binding Header}" FontSize="12" VerticalAlignment="Center" />
+                            <controls:SvgIcon x:Name="TurnChevron" IconKey="general/general_arrow_down"
+                                              Style="{StaticResource ButtonIcon}" RenderTransformOrigin="0.5,0.5"
+                                              Visibility="{Binding IsSettled, Converter={StaticResource VisibleWhenTrue}}" />
+                        </StackPanel>
+                    </Button>
+                </DockPanel>
+                <ItemsControl x:Name="Process" Visibility="{Binding IsExpanded, Converter={StaticResource VisibleWhenTrue}}" />
+                <StackPanel Visibility="{Binding IsSettled, Converter={StaticResource VisibleWhenTrue}}">
+                    <controls:MarkdownView Incremental="True" Markdown="{Binding Conclusion}"
+                        CopyCodeCommand="{Binding DataContext.CopyCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" />
+                    <TextBlock Style="{StaticResource Hint}" Text="{Binding Notice}" />
+                    <DockPanel x:Name="Actions" Height="26">
+                        <Button Style="{StaticResource CopyMessage}" CommandParameter="{Binding Conclusion}" Margin="0,0,6,0" />
+                        <TextBlock Style="{StaticResource Hint}" Text="{Binding Usage}" TextWrapping="NoWrap"
+                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    </DockPanel>
+                </StackPanel>
+            </StackPanel>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsExpanded}" Value="True">
+                    <Setter TargetName="Process" Property="ItemsSource" Value="{Binding Parts}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsExpanded}" Value="False">
+                    <Setter TargetName="TurnChevron" Property="RenderTransform">
+                        <Setter.Value>
+                            <RotateTransform Angle="-90" />
+                        </Setter.Value>
+                    </Setter>
+                </DataTrigger>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding Conclusion}" Value="" />
+                        <Condition Binding="{Binding Usage}" Value="" />
+                    </MultiDataTrigger.Conditions>
+                    <Setter TargetName="Actions" Property="Visibility" Value="Collapsed" />
+                </MultiDataTrigger>
             </DataTemplate.Triggers>
         </DataTemplate>
     </UserControl.Resources>
@@ -241,6 +321,7 @@
 
             <ListBox x:Name="MessageList" Grid.Row="1"
                      ItemsSource="{Binding Messages, NotifyOnTargetUpdated=True}"
+                     PreviewMouseWheel="MessageList_OnPreviewMouseWheel"
                      TargetUpdated="MessageList_OnTargetUpdated" ScrollViewer.ScrollChanged="MessageList_OnScrollChanged"
                      Style="{StaticResource ListPageVirtualizedListBoxStyle}"
                      ItemContainerStyle="{StaticResource ListPageVirtualizedListBoxItemStyle}"
@@ -305,7 +386,8 @@
                         </Button>
                         <Button Command="{Binding SendCancelCommand}" Content="{x:Static res:Strings.Ai_Stop}"
                                 Style="{StaticResource LauncherDangerDialogButtonStyle}" IsEnabled="{Binding CanStop}"
-                                Visibility="{Binding IsGenerating, Converter={StaticResource VisibleWhenTrue}}" />
+                                TargetUpdated="Generation_OnTargetUpdated"
+                                Visibility="{Binding IsGenerating, Converter={StaticResource VisibleWhenTrue}, NotifyOnTargetUpdated=True}" />
                     </Grid>
                     <TextBlock Style="{StaticResource Hint}" VerticalAlignment="Center" Text="{x:Static res:Strings.Ai_Shortcuts}" />
                 </DockPanel>

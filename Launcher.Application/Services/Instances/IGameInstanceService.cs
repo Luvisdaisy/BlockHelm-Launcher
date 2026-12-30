@@ -39,7 +39,8 @@ public interface IGameInstanceService
         int downloadSpeedLimitMbPerSecond = 0,
         bool installFabricApi = true,
         string? fabricApiVersionId = null,
-        string? quiltStandardLibraryVersionId = null);
+        string? quiltStandardLibraryVersionId = null,
+        string? expectedMinecraftDirectory = null);
     Task SaveInstanceAsync(GameInstance instance, CancellationToken cancellationToken = default);
     Task RecordInstanceLaunchAsync(GameInstance instance, CancellationToken cancellationToken = default, string? minecraftDirectory = null) => Task.CompletedTask;
     Task RecordInstancePlayTimeAsync(GameInstance instance, TimeSpan duration, CancellationToken cancellationToken = default, string? minecraftDirectory = null) => Task.CompletedTask;

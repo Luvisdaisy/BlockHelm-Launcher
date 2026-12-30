@@ -13,6 +13,20 @@ namespace Launcher.Tests.ViewModels.Ai;
 public sealed class ToolCardVersionTests
 {
     [Fact]
+    public void ApprovalUsesSnapshotInsteadOfLegacyLabels()
+    {
+        var plan = new InstancePlan(Guid.NewGuid(), "AABBCCDDEEFF", "t1", "Fresh", "1.20.1", LoaderKind.Fabric,
+            "0.20.1", "api", "0.92", [new("project", "version", "Sodium", "0.5", "sodium.jar", "digest")],
+            "new_instance_with_required_dependencies", "root");
+        var card = new ToolCardViewModel(new("call", "create_instance", true, Stage: ToolStage.Approval,
+            Preview: new("Old", PlannedMods: ["Old mod"], Plan: plan)), Guid.NewGuid(), (_, _) => true);
+        Assert.Contains("Fresh", card.Summary);
+        Assert.Contains("Sodium 0.5 (project/version)", card.Summary);
+        Assert.Contains(plan.Hash, card.Summary);
+        Assert.DoesNotContain("Old", card.Summary);
+    }
+
+    [Fact]
     public void ToolCardsShowExactLoaderAndOptionalApiIncludingLegacyHistory()
     {
         static ToolCardViewModel Card(string tool, ToolPreview? preview = null) =>

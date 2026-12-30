@@ -19,8 +19,9 @@ public sealed partial class ToolGroupViewModel : ObservableObject
 
     public ObservableCollection<ToolCardViewModel> Steps { get; } = [];
 
-    [ObservableProperty]
-    private bool isExpanded;
+    private bool expandedByUser;
+    private bool awaitingApproval;
+    public bool IsExpanded => awaitingApproval || expandedByUser;
 
     public string Header
     {
@@ -36,7 +37,13 @@ public sealed partial class ToolGroupViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void Toggle() => IsExpanded = !IsExpanded;
+    private void Toggle()
+    {
+        if (awaitingApproval)
+            return;
+        expandedByUser = !expandedByUser;
+        OnPropertyChanged(nameof(IsExpanded));
+    }
 
     internal void Apply((Guid MessageId, int Index) key, ToolExecution execution,
         Func<Guid, ApprovalDecision, bool>? decide)
@@ -49,11 +56,15 @@ public sealed partial class ToolGroupViewModel : ObservableObject
         }
         else
         {
-            if (step.Execution.Stage == execution.Stage && step.Execution.Preview == execution.Preview)
+            if (step.Execution.Stage == execution.Stage && step.Execution.Preview == execution.Preview
+                && step.Execution.Percent == execution.Percent)
                 return;
             step.Execution = execution;
         }
-        IsExpanded = Steps.Any(s => s.IsActive);
+        var wasExpanded = IsExpanded;
+        awaitingApproval = Steps.Any(s => s.NeedsApproval);
+        if (wasExpanded != IsExpanded)
+            OnPropertyChanged(nameof(IsExpanded));
         OnPropertyChanged(nameof(Header));
     }
 }
@@ -78,12 +89,17 @@ public sealed partial class ToolCardViewModel(ToolExecution tool, Guid messageId
         "search_mods" => Strings.Ai_SearchMods,
         "get_mod_versions" => Strings.Ai_ReadModVersions,
         "get_instance_mods" => Strings.Ai_ReadMods,
+        "prepare_instance" => Strings.Ai_PrepareInstance,
         "create_instance" => Strings.Ai_CreateInstance,
         "install_mod" => Strings.Ai_InstallMod,
         _ => Strings.Ai_UnknownTool
     };
 
-    public string Stage => Execution.Stage switch
+    public string Stage => Execution.Stage == ToolStage.Installing && Execution.Percent is { } percent
+        ? string.Format(Strings.Ai_InstallProgress, Strings.Ai_Installing, percent)
+        : StageLabel;
+
+    private string StageLabel => Execution.Stage switch
     {
         ToolStage.Approval => Strings.Ai_Approval,
         ToolStage.Installing => Strings.Ai_Installing,
@@ -107,9 +123,6 @@ public sealed partial class ToolCardViewModel(ToolExecution tool, Guid messageId
 
     [RelayCommand]
     private void AllowOnce() => decide?.Invoke(messageId, ApprovalDecision.Once);
-
-    [RelayCommand]
-    private void AllowSession() => decide?.Invoke(messageId, ApprovalDecision.Session);
 
     [RelayCommand]
     private void Reject() => decide?.Invoke(messageId, ApprovalDecision.Rejected);

@@ -120,23 +120,28 @@ public sealed class ResolveTargetVersionsTool(TargetVersionCatalog catalog)
     : AgentTool("resolve_target_versions",
         "Resolve and activate exact Minecraft and loader versions. Defaults: newest release, fabric, first stable loader. " +
         "fabricApiVersion (Fabric only): exact compatible version ID, latest_stable (default) or none. " +
-        "No ranges or fallback. Replaces all prior mod choices. Copy planLine verbatim into the visible plan.",
+        "Empty arguments reuse an active target. Only a changed target resets mod choices.",
         false, Text("minecraftVersion", optional: true), LoaderField(), Text("loaderVersion", optional: true),
         Text("fabricApiVersion", optional: true))
 {
     public override async Task<ToolResult> ExecuteAsync(JsonElement args, AgentToolContext context,
         IProgress<ToolProgress> progress, CancellationToken cancellationToken)
     {
-        context.ClearTarget();
-        var provider = catalog.Provider(Optional(args, "loader"));
-        var requested = Optional(args, "minecraftVersion");
+        var current = context.Target;
+        if (current is not null && context.Discovery.ResolutionFailed && !args.EnumerateObject().Any())
+            throw new ToolException("explicit_target_required", new { previous = current.Details });
+        var requested = Optional(args, "minecraftVersion") ?? current?.Minecraft;
+        var sameGame = current is not null && requested == current.Minecraft;
+        var provider = catalog.Provider(Optional(args, "loader") ??
+            (sameGame ? current!.LoaderKind.ToString().ToLowerInvariant() : null));
+        var reuse = sameGame && current!.LoaderKind == provider.Kind;
         var games = await catalog.GamesAsync(context, cancellationToken);
         var game = games.FirstOrDefault(g => requested is null
             ? g.Type.Equals("release", StringComparison.OrdinalIgnoreCase) : g.Name == requested)?.Name;
         if (game is null)
             return TargetVersionCatalog.UnknownGame(games, requested);
 
-        var loaderVersion = Optional(args, "loaderVersion");
+        var loaderVersion = Optional(args, "loaderVersion") ?? (reuse ? current!.LoaderVersion : null);
         var available = await catalog.LoadersAsync(context, game, provider, cancellationToken);
         var loader = available.FirstOrDefault(v => loaderVersion is null ? v.IsStable : v.Version == loaderVersion);
         if (loader is null && (provider.Kind != LoaderKind.Vanilla || loaderVersion is not null))
@@ -144,7 +149,7 @@ public sealed class ResolveTargetVersionsTool(TargetVersionCatalog catalog)
                 available.Take(10));
 
         ModrinthVersionInfo? api = null;
-        var apiId = Optional(args, "fabricApiVersion");
+        var apiId = Optional(args, "fabricApiVersion") ?? (reuse ? current!.Api?.VersionId ?? "none" : null);
         if (provider.Kind != LoaderKind.Fabric && apiId is not (null or "none"))
             return ToolResult.Failure("fabric_api_requires_fabric", new[] { "none" });
         if (provider.Kind == LoaderKind.Fabric && apiId != "none")
@@ -157,7 +162,7 @@ public sealed class ResolveTargetVersionsTool(TargetVersionCatalog catalog)
                     apis.Take(8).Select(a => new { a.VersionId, a.VersionNumber, a.IsStable }));
         }
 
-        var target = context.ActivateTarget(game, provider.Kind, loader?.Version, api);
+        var target = context.Discovery.Activate(game, provider.Kind, loader?.Version, api);
         return ToolResult.Success(target.Details);
     }
 }

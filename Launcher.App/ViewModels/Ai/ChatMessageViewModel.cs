@@ -7,13 +7,19 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Text;
+using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Launcher.App.Resources;
 using Launcher.Domain.Models.Ai;
 
 namespace Launcher.App.ViewModels.Ai;
 
-public sealed class ChatMessageViewModel : ObservableObject
+public sealed class UserChatMessageViewModel(ChatMessage message) : ChatMessageViewModel(message)
+{
+    public string Text { get; } = message.Parts[0].Text;
+}
+
+public class ChatMessageViewModel : ObservableObject
 {
     private readonly Dictionary<Guid, TokenUsage?> usage = [];
     private readonly Dictionary<(Guid, int), ChatPartViewModel> bySource = [];
@@ -35,6 +41,8 @@ public sealed class ChatMessageViewModel : ObservableObject
         }
     }
 
+    protected ChatMessageViewModel() { }
+
     public ChatMessageViewModel(ChatMessage message, Func<Guid, ApprovalDecision, bool>? decide = null)
     {
         IsUser = message.Role == ChatRole.User;
@@ -43,7 +51,7 @@ public sealed class ChatMessageViewModel : ObservableObject
 
     internal ChatPartViewModel? Find(Guid messageId, int index) => bySource.GetValueOrDefault((messageId, index));
 
-    internal void Apply(ChatMessage snapshot, Func<Guid, ApprovalDecision, bool>? decide)
+    internal void Apply(ChatMessage snapshot, Func<Guid, ApprovalDecision, bool>? decide, bool deduplicate = true)
     {
         if (usage.GetValueOrDefault(snapshot.Id) != snapshot.Usage)
         {
@@ -79,10 +87,11 @@ public sealed class ChatMessageViewModel : ObservableObject
             // Drop the streaming placeholder for a tool-only reply. An exact adjacent
             // repeat can also occur when the model requests approval for its plan.
             if (part.Kind == ChatPartKind.Text && part.State == ChatPartState.Done
-                && (string.IsNullOrWhiteSpace(part.Text) || IsRepeatedText(item, part.Text)))
+                && (string.IsNullOrWhiteSpace(part.Text) || (deduplicate && IsRepeatedText(item, part.Text))))
             {
                 if (item is not null)
                 {
+                    item.Complete(part);
                     Parts.Remove(item);
                     bySource.Remove(key);
                 }
@@ -117,6 +126,9 @@ public sealed partial class ChatPartViewModel(ToolGroupViewModel? toolGroup = nu
     private static readonly TimeSpan RenderInterval = TimeSpan.FromMilliseconds(100);
     private StringBuilder? pending;
     private long lastRender;
+    private DispatcherTimer? flushTimer;
+
+    internal ChatPartKind Kind { get; private set; }
 
     [ObservableProperty]
     private string text = string.Empty;
@@ -133,9 +145,29 @@ public sealed partial class ChatPartViewModel(ToolGroupViewModel? toolGroup = nu
     {
         pending ??= new StringBuilder();
         pending.Append(delta);
-        if (State == ChatPartState.Streaming && Stopwatch.GetElapsedTime(lastRender) < RenderInterval)
+        var remaining = RenderInterval - Stopwatch.GetElapsedTime(lastRender);
+        if (lastRender != 0 && remaining > TimeSpan.Zero)
+        {
+            // A pause in the stream must not leave the last chunk buffered indefinitely.
+            flushTimer ??= new DispatcherTimer(remaining, DispatcherPriority.Background,
+                (_, _) => Flush(), Dispatcher.CurrentDispatcher);
             return;
+        }
 
+        Flush();
+    }
+
+    private void StopFlushTimer()
+    {
+        flushTimer?.Stop();
+        flushTimer = null;
+    }
+
+    internal void Flush()
+    {
+        StopFlushTimer();
+        if (pending is null)
+            return;
         State = ChatPartState.Streaming;
         Status = string.Empty;
         lastRender = Stopwatch.GetTimestamp();
@@ -144,7 +176,9 @@ public sealed partial class ChatPartViewModel(ToolGroupViewModel? toolGroup = nu
 
     internal void Complete(ChatPart snapshot)
     {
+        StopFlushTimer();
         pending = null;
+        Kind = snapshot.Kind;
         Text = snapshot.Kind == ChatPartKind.Text ? snapshot.Text : string.Empty;
         State = snapshot.State;
         Status = StatusFor(snapshot);

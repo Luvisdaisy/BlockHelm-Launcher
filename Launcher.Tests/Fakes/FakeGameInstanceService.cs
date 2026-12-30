@@ -115,7 +115,8 @@ internal sealed class FakeGameInstanceService : IGameInstanceService
         int downloadSpeedLimitMbPerSecond = 0,
         bool installFabricApi = true,
         string? fabricApiVersionId = null,
-        string? quiltStandardLibraryVersionId = null)
+        string? quiltStandardLibraryVersionId = null,
+        string? expectedMinecraftDirectory = null)
     {
         LastMinecraftVersion = minecraftVersion;
         LastLoader = loader;

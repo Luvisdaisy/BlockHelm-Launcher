@@ -38,7 +38,7 @@ public sealed class DpapiChatConfigurationStore(LauncherPathProvider paths,
     {
         if (saved.Version != 3 || saved.Providers is null || saved.Providers.Any(p => p is null)
             || saved.Providers.Select(p => p.Id).Distinct().Count() != saved.Providers.Length
-            || (saved.Providers.Length != 0 && !saved.Providers.Any(p => p.Id == saved.DefaultProviderId))
+            || (saved.DefaultProviderId is { } id && !saved.Providers.Any(p => p.Id == id))
             || saved.Generation?.IsValid() != true
             || saved.LegacyOverrides?.Values.Any(g => g?.IsValid() != true) == true)
             throw new ChatException(ChatError.Configuration);
@@ -102,8 +102,10 @@ public sealed class DpapiChatConfigurationStore(LauncherPathProvider paths,
             logger.LogInformation("Saving AI settings. Count={Count}", settings.Providers.Count);
             var (previous, _) = await ReadAsync(cancellationToken).ConfigureAwait(false);
             var existing = previous.Providers.ToDictionary(p => p.Id);
-            if (existing.Keys.Except(settings.Providers.Select(p => p.Id)).Any()
-                || (apiKey is not null && !settings.Providers.Any(p => p.Id == keyProviderId)))
+            var removed = existing.Keys.Except(settings.Providers.Select(p => p.Id)).ToArray();
+            foreach (var id in removed)
+                settings = settings.WithoutProvider(id);
+            if (apiKey is not null && !settings.Providers.Any(p => p.Id == keyProviderId))
                 throw new ChatException(ChatError.Configuration);
 
             var providers = settings.Providers.Select(p =>
@@ -123,8 +125,14 @@ public sealed class DpapiChatConfigurationStore(LauncherPathProvider paths,
                 settings.Stream, settings.LegacyOverrides);
             var result = Describe(updated);
             await AtomicJsonFileWriter.WriteAsync(path, updated, Options, cancellationToken).ConfigureAwait(false);
-            logger.LogInformation("AI settings saved. Count={Count}", providers.Length);
+            logger.LogInformation("AI settings saved. Count={Count} Removed={Removed} Default={DefaultProviderId}",
+                providers.Length, removed.Length, updated.DefaultProviderId);
             return result;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning("AI settings save failed. Type={Type} Code={Code}", ex.GetType().Name, ex.HResult);
+            throw;
         }
         finally { gate.Release(); }
     }

@@ -21,7 +21,7 @@ public sealed record AiProviderCard(ChatProviderEntry Entry, bool IsDefault, str
         Entry.HasApiKey ? Strings.Ai_KeyAuth : Strings.Ai_NoKey,
         Entry.DefaultModel ?? Strings.Ai_NoModel, Entry.Models.Count(m => m.Enabled));
     public string DefaultLabel => IsDefault ? Strings.Ai_Default : Strings.Ai_MakeDefault;
-    public bool CanSetDefault => !IsDefault && Entry.Enabled && Entry.DefaultModel is not null;
+    public bool CanSetDefault => !IsDefault && Entry.CanBeDefault;
 }
 
 public sealed record AiModelRow(ChatModel Model, bool IsDefault)
@@ -51,7 +51,7 @@ public sealed partial class AiSettingsViewModel(
     [ObservableProperty] private bool stream = true;
 
     public bool CanEdit => !IsBusy;
-    public bool CanInteract => CanEdit && !IsClearing && !IsEditing && !IsSearching;
+    public bool CanInteract => CanEdit && !IsClearing && !IsEditing && !IsSearching && !IsDeletingProvider;
     public bool IsOverview => Detail is null;
     public bool IsDetail => Detail is not null;
     public bool NeedsProvider => Saved.Providers.Count == 0;
@@ -86,7 +86,16 @@ public sealed partial class AiSettingsViewModel(
         Sections = [.. Saved.Providers.Select(Card), this];
         OnPropertyChanged(nameof(NeedsProvider));
         if (Detail is { } selected)
-            ShowProvider(Card(Saved.Providers.Single(p => p.Id == selected.Entry.Id)));
+        {
+            if (Saved.Providers.FirstOrDefault(p => p.Id == selected.Entry.Id) is { } provider)
+                ShowProvider(Card(provider));
+            else
+            {
+                Detail = null;
+                Models = [];
+                OnPropertyChanged(nameof(NeedsModel));
+            }
+        }
     }
 
     private async Task RunAsync(Func<Task> operation, ChatError fallback = ChatError.Storage)
@@ -114,7 +123,7 @@ public sealed partial class AiSettingsViewModel(
     {
         if (IsBusy)
             return;
-        IsEditing = IsSearching = IsClearing = false;
+        IsEditing = IsSearching = IsClearing = IsDeletingProvider = false;
         Error = string.Empty;
         Detail = null;
     }
@@ -130,7 +139,7 @@ public sealed partial class AiSettingsViewModel(
     private async Task SaveAsync(ChatSettings settings)
     {
         var previous = Saved.DefaultProviderId;
-        await Chat.Configuration.SaveAsync(settings);
+        await Chat.SaveProvidersAsync(settings);
         Refresh();
         if (previous != Saved.DefaultProviderId)
             LoadBehavior();
@@ -141,7 +150,7 @@ public sealed partial class AiSettingsViewModel(
         SaveAsync(Saved.WithProvider(card.Entry with { Enabled = !card.Entry.Enabled })));
 
     [RelayCommand]
-    private Task DefaultProviderAsync(AiProviderCard card) => card.CanSetDefault
+    private Task DefaultProviderAsync(AiProviderCard card) => Chat.IsIdle && card.CanSetDefault
         ? RunAsync(() => SaveAsync(Saved with { DefaultProviderId = card.Entry.Id })) : Task.CompletedTask;
 
     [RelayCommand]
@@ -186,7 +195,7 @@ public sealed partial class AiSettingsViewModel(
     {
         if (IsBusy)
             return;
-        IsEditing = IsSearching = IsClearing = false;
+        IsEditing = IsSearching = IsClearing = IsDeletingProvider = false;
         Error = string.Empty;
     }
 }
