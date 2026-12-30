@@ -867,6 +867,7 @@
   <data name="Ai_VerificationStopped" xml:space="preserve"><value>已執行變更，驗證中斷</value></data>
   <data name="Ai_AnalyzeFailureButton" xml:space="preserve"><value>讓 AI 分析</value></data>
   <data name="Ai_LinkLabel" xml:space="preserve"><value>關聯實例</value></data>
+  <data name="Ai_LinkPlaceholder" xml:space="preserve"><value>選擇要關聯的實例</value></data>
   <data name="Ai_Unlink" xml:space="preserve"><value>取消關聯</value></data>
   <data name="Ai_LinkSummary" xml:space="preserve"><value>Minecraft {0} · {1} {2} · 記憶體 {3} · Java {4}</value></data>
   <data name="Ai_LinkBusy" xml:space="preserve"><value>請先結束目前的 AI 操作，再切換關聯實例。</value></data>

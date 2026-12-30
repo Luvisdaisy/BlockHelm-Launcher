@@ -27,6 +27,18 @@ public sealed class AiPageViewTemplateTests
             ai.Parent!.Elements(wpf + "Button").Select(b => (string?)b.Attribute("Command")));
     }
 
+    [Fact]
+    public void AiPageKeepsManualInstanceLinkerAvailable()
+    {
+        var path = Path.Combine(TestRepository.ProjectDirectory("Launcher.App"), "Views", "Ai", "AiPageView.xaml");
+        var text = XDocument.Load(path).ToString();
+        Assert.Contains("{Binding LinkChoices}", text);
+        Assert.Contains("{Binding LinkedInstance, Mode=TwoWay}", text);
+        Assert.Contains("{Binding ClearLinkedInstanceCommand}", text);
+        Assert.Contains("{Binding NeedsLink, Converter={StaticResource VisibleWhenTrue}}", text);
+        Assert.Contains("{x:Static res:Strings.Ai_LinkPlaceholder}", text);
+    }
+
     // A bare ContentPresenter inside a DataTemplate renders the DataContext again and
     // re-applies the same implicit DataTemplate, overflowing the stack while rendering.
     [Fact]

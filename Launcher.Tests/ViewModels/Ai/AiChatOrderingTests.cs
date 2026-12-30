@@ -298,6 +298,57 @@ public sealed class AiChatOrderingTests
         Assert.DoesNotContain("another conversation", loop.Question);
     }
 
+    [Fact]
+    public async Task SidebarLinkerLoadsInstancesAndSendsSelectedContext()
+    {
+        var instances = new FakeGameInstanceService();
+        instances.CreatedInstances.AddRange([
+            new() { Name = "Pack", VersionName = "Pack", InstanceDirectory = "pack", MinecraftVersion = "1.20.1", Loader = LoaderKind.Fabric },
+            new() { Name = "Other", VersionName = "Other", InstanceDirectory = "other" }]);
+        var loop = new ScriptedLoop(_ => { });
+        var vm = CreateViewModel(loop, instances);
+
+        await vm.ActivateAsync();
+
+        Assert.Equal(new[] { "Pack", "Other" }, vm.LinkChoices.Select(choice => choice.InstanceName).ToArray());
+        Assert.Null(vm.LinkedInstance);
+        Assert.True(vm.NeedsLink);
+        vm.LinkedInstance = vm.LinkChoices[0];
+        Assert.True(vm.HasLinkedInstance);
+        Assert.False(vm.NeedsLink);
+        Assert.Contains("1.20.1", vm.LinkedSummary);
+        vm.Prompt = "check this instance";
+        await vm.SendCommand.ExecuteAsync(null);
+        Assert.Equal("Pack", loop.Linked?.InstanceName);
+        vm.ClearLinkedInstanceCommand.Execute(null);
+        Assert.Null(vm.LinkedInstance);
+        Assert.Equal(2, vm.LinkChoices.Count);
+    }
+
+    [Fact]
+    public async Task ReactivatingAiPageRefreshesLinkChoicesAndKeepsSelectedInstance()
+    {
+        var instances = new FakeGameInstanceService();
+        instances.CreatedInstances.AddRange([
+            new() { Name = "Pack", VersionName = "Pack", InstanceDirectory = "pack" },
+            new() { Name = "Other", InstanceDirectory = "other" }]);
+        var vm = CreateViewModel(new ScriptedLoop(_ => { }), instances);
+        await vm.ActivateAsync();
+        vm.LinkedInstance = vm.LinkChoices.Single(choice => choice.InstanceName == "Pack");
+
+        instances.CreatedInstances.RemoveAt(1);
+        await vm.ActivateAsync();
+
+        Assert.Equal("Pack", Assert.Single(vm.LinkChoices).InstanceName);
+        Assert.Equal("Pack", vm.LinkedInstance?.InstanceName);
+
+        instances.CreatedInstances.Clear();
+        await vm.ActivateAsync();
+        Assert.Empty(vm.LinkChoices);
+        Assert.Null(vm.LinkedInstance);
+        Assert.False(vm.HasLinkChoices);
+    }
+
     private static AiChatViewModel CreateViewModel(IAgentLoop loop, FakeGameInstanceService? instances = null)
     {
         var dispatcher = ImmediateUiDispatcher.Instance;
@@ -330,8 +381,16 @@ public sealed class AiChatOrderingTests
             return Task.CompletedTask;
         }
 
+        public Task RunAsync(ChatSession session, ChatConfiguration configuration, string prompt,
+            Action<AgentEvent> publish, CancellationToken cancellationToken, AgentInstanceContext? linkedInstance)
+        {
+            Linked = linkedInstance;
+            return RunAsync(session, configuration, prompt, publish, cancellationToken);
+        }
+
         public string Question { get; private set; } = "";
         public bool Repair { get; private set; }
+        public AgentInstanceContext? Linked { get; private set; }
         public (Guid, ApprovalDecision) Decision { get; private set; }
 
         public bool Decide(Guid messageId, ApprovalDecision decision)

@@ -867,6 +867,7 @@
   <data name="Ai_VerificationStopped" xml:space="preserve"><value>Change applied, verification interrupted</value></data>
   <data name="Ai_AnalyzeFailureButton" xml:space="preserve"><value>Analyze with AI</value></data>
   <data name="Ai_LinkLabel" xml:space="preserve"><value>Linked instance</value></data>
+  <data name="Ai_LinkPlaceholder" xml:space="preserve"><value>Choose an instance</value></data>
   <data name="Ai_Unlink" xml:space="preserve"><value>Unlink</value></data>
   <data name="Ai_LinkSummary" xml:space="preserve"><value>Minecraft {0} · {1} {2} · Memory {3} · Java {4}</value></data>
   <data name="Ai_LinkBusy" xml:space="preserve"><value>Finish the current AI operation before switching instances.</value></data>

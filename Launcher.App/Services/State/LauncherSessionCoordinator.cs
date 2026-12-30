@@ -165,7 +165,7 @@ public sealed class LauncherSessionCoordinator : IDisposable
         if (isDownloadPage && settings is not null)
             await downloadPage.EnsureVersionsLoadedAsync();
         if (NavigationCatalog.IsPage(page, NavigationCatalog.AiPage))
-            await aiPage.InitializeAsync();
+            await aiPage.ActivateAsync();
 
         if (!isInitialized)
         {

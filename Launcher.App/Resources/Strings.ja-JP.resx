@@ -867,6 +867,7 @@
   <data name="Ai_VerificationStopped" xml:space="preserve"><value>変更を適用後に確認が中断</value></data>
   <data name="Ai_AnalyzeFailureButton" xml:space="preserve"><value>AI で分析</value></data>
   <data name="Ai_LinkLabel" xml:space="preserve"><value>連携インスタンス</value></data>
+  <data name="Ai_LinkPlaceholder" xml:space="preserve"><value>関連付けるインスタンスを選択</value></data>
   <data name="Ai_Unlink" xml:space="preserve"><value>連携解除</value></data>
   <data name="Ai_LinkSummary" xml:space="preserve"><value>Minecraft {0} · {1} {2} · メモリ {3} · Java {4}</value></data>
   <data name="Ai_LinkBusy" xml:space="preserve"><value>現在の AI 操作が終了してからインスタンスを切り替えてください。</value></data>

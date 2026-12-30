@@ -371,6 +371,7 @@
   <data name="Ai_VerificationStopped" xml:space="preserve"><value>改动已执行，验证中断</value></data>
   <data name="Ai_AnalyzeFailureButton" xml:space="preserve"><value>让 AI 分析</value></data>
   <data name="Ai_LinkLabel" xml:space="preserve"><value>关联实例</value></data>
+  <data name="Ai_LinkPlaceholder" xml:space="preserve"><value>选择要关联的实例</value></data>
   <data name="Ai_Unlink" xml:space="preserve"><value>取消关联</value></data>
   <data name="Ai_LinkSummary" xml:space="preserve"><value>Minecraft {0} · {1} {2} · 内存 {3} · Java {4}</value></data>
   <data name="Ai_LinkBusy" xml:space="preserve"><value>请先结束当前 AI 操作，再切换关联实例。</value></data>

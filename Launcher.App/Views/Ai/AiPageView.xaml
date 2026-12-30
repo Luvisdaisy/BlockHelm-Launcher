@@ -308,14 +308,19 @@
                         <Button DockPanel.Dock="Right" Margin="8,0,0,0" Content="{x:Static res:Strings.Ai_Unlink}"
                                 Style="{StaticResource LauncherDialogButtonStyle}" Command="{Binding ClearLinkedInstanceCommand}"
                                 IsEnabled="{Binding HasLinkedInstance}" />
-                        <controls:AnimatedComboBox ItemsSource="{Binding LinkChoices}" DisplayMemberPath="InstanceName"
-                            SelectedItem="{Binding LinkedInstance, Mode=TwoWay}" Style="{StaticResource LauncherComboBoxStyle}"
-                            VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
-                            ScrollViewer.CanContentScroll="True">
-                            <controls:AnimatedComboBox.ItemsPanel>
-                                <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
-                            </controls:AnimatedComboBox.ItemsPanel>
-                        </controls:AnimatedComboBox>
+                        <Grid>
+                            <controls:AnimatedComboBox ItemsSource="{Binding LinkChoices}" DisplayMemberPath="InstanceName"
+                                SelectedItem="{Binding LinkedInstance, Mode=TwoWay}" Style="{StaticResource LauncherComboBoxStyle}"
+                                VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                                ScrollViewer.CanContentScroll="True">
+                                <controls:AnimatedComboBox.ItemsPanel>
+                                    <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
+                                </controls:AnimatedComboBox.ItemsPanel>
+                            </controls:AnimatedComboBox>
+                            <TextBlock Margin="12,0,32,0" VerticalAlignment="Center" IsHitTestVisible="False"
+                                       Style="{StaticResource Hint}" Text="{x:Static res:Strings.Ai_LinkPlaceholder}"
+                                       Visibility="{Binding NeedsLink, Converter={StaticResource VisibleWhenTrue}}" />
+                        </Grid>
                     </DockPanel>
                     <TextBlock Text="{Binding LinkedSummary}" Margin="0,4,0,0" Style="{StaticResource Hint}" />
                 </StackPanel>

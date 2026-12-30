@@ -439,6 +439,7 @@ public static class Strings
     public static string Ai_VerificationStopped => Get(nameof(Ai_VerificationStopped));
     public static string Ai_AnalyzeFailureButton => Get(nameof(Ai_AnalyzeFailureButton));
     public static string Ai_LinkLabel => Get(nameof(Ai_LinkLabel));
+    public static string Ai_LinkPlaceholder => Get(nameof(Ai_LinkPlaceholder));
     public static string Ai_Unlink => Get(nameof(Ai_Unlink));
     public static string Ai_LinkSummary => Get(nameof(Ai_LinkSummary));
     public static string Ai_ReadOnlyFailure => Get(nameof(Ai_ReadOnlyFailure));
