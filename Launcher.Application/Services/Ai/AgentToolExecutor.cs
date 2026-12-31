@@ -128,11 +128,13 @@ public sealed class AgentToolExecutor(IAgentToolRegistry registry, IAgentAuditLo
                     updateVersion = tool is UpdateModTool ? context.Updates[args.GetProperty("updateId").GetString()!].TargetVersion.VersionId : null,
                     change = context.Inspection?.Fingerprint
                 }, AgentPrompt.Json));
+            if (tool is RecycleRepairBackupTool && execution.Preview is { } backup)
+                summary = SensitiveLogText.Redact(JsonSerializer.Serialize(new { backup.InstanceName, backup.Mod, backup.Size }, AgentPrompt.Json));
             if (repairWrite)
                 summary = SensitiveLogText.Redact(JsonSerializer.Serialize(new
                 {
                     round = cycle!.Round, cycle.Options.MaxRounds, execution.Preview?.InstanceName,
-                    execution.Preview?.Mod, execution.Preview?.Version, execution.Preview?.PreviousValue
+                    execution.Preview?.Mod, execution.Preview?.Version, execution.Preview?.EnableMod, execution.Preview?.PreviousValue
                 }, AgentPrompt.Json));
             if (tool.RequiresApproval && execution.Preview is null)
                 throw new ToolException("missing_preview");
@@ -204,6 +206,7 @@ public sealed class AgentToolExecutor(IAgentToolRegistry registry, IAgentAuditLo
             result = ToolResult.Failure(ct.IsCancellationRequested ? "cancelled" : ex switch
             {
                 ToolException failureCode => failureCode.Code,
+                InvalidDataException when request.Name == "recycle_repair_backup" => "backup_unavailable_or_changed",
                 JsonException => "invalid_arguments",
                 DuplicateGameInstanceNameException or InstanceInstallNameConflictException => "duplicate_instance",
                 GameInstanceMutationConflictException => "instance_changed",

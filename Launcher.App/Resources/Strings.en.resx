@@ -875,10 +875,20 @@
   <data name="Ai_DisableMod" xml:space="preserve"><value>Disable mod</value></data>
   <data name="Ai_RemoveMod" xml:space="preserve"><value>Remove mod and keep backup</value></data>
   <data name="Ai_AllowRepair" xml:space="preserve"><value>Allow automatic repairs</value></data>
-  <data name="Ai_CycleHint" xml:space="preserve"><value>Approve the change above and launch the game to test it. Up to {0} attempts may automatically add, remove, disable or update mods, download dependencies and adjust memory or Java for this instance. Stop at any time. Completed changes remain.</value></data>
+  <data name="Ai_CycleHint" xml:space="preserve"><value>Approve the change above and launch the game to test it. Up to {0} attempts may automatically add, remove, enable, disable or update mods, download dependencies and adjust memory or Java for this instance. Stop at any time. Completed changes remain.</value></data>
   <data name="Ai_RepairVerifying" xml:space="preserve"><value>Testing startup ({0}/{1})</value></data>
   <data name="Ai_RepairRejected" xml:space="preserve"><value>Repair declined. No changes were made and the game was not launched.</value></data>
-  <data name="Ai_RepairReady" xml:space="preserve"><value>The game started successfully.</value></data>
+  <data name="Ai_RepairReady" xml:space="preserve"><value>The process was running during verification. Gameplay is unconfirmed.</value></data>
+  <data name="Ai_WindowObserved" xml:space="preserve"><value>A game window was detected. World entry is unconfirmed.</value></data>
+  <data name="Ai_WorldLoading" xml:space="preserve"><value>A local world started loading. Entry is unconfirmed.</value></data>
+  <data name="Ai_WorldEntered" xml:space="preserve"><value>This launch logged a player entering a local world.</value></data>
+  <data name="Ai_WorldExited" xml:space="preserve"><value>A player entered a local world and the process later exited normally.</value></data>
+  <data name="Ai_CleanExit" xml:space="preserve"><value>The process exited normally during verification. World entry is unconfirmed. Automatic changes have stopped.</value></data>
+  <data name="Ai_EnableMod" xml:space="preserve"><value>Re-enable existing mod</value></data>
+  <data name="Ai_CloseGame" xml:space="preserve"><value>Request normal game exit</value></data>
+  <data name="Ai_CloseGameHint" xml:space="preserve"><value>Save your progress first. Only the game window launched in this chat will be asked to close. The process will never be force-quit.</value></data>
+  <data name="Ai_RecycleBackup" xml:space="preserve"><value>Move repair backup to Recycle Bin</value></data>
+  <data name="Ai_RecycleBackupHint" xml:space="preserve"><value>Only the listed .removed backup will be moved. The active mod stays in place. Restore from the Recycle Bin before rolling back.</value></data>
   <data name="Ai_RepairLimit" xml:space="preserve"><value>Startup verification still failed after {0} attempts. Manual review is required.</value></data>
   <data name="Ai_RepairStopped" xml:space="preserve"><value>Automatic repair stopped. The issue remains unverified.</value></data>
   <data name="Ai_RepairLine" xml:space="preserve"><value>Attempt {0} · Error: {1}. Action: {2}. Result: {3}</value></data>
@@ -4326,4 +4336,14 @@ The current game folder will be backed up first.</value>
   <data name="Ai_ModRollback" xml:space="preserve"><value>{2} needs loader {1} or later, but the current version is {0}. The build was rolled back. Reply “retry” to check alternatives and request fresh approval.</value></data>
   <data name="Ai_RetryRootChanged" xml:space="preserve"><value>The game directory changed. Check the directory and start a new build request.</value></data>
   <data name="Ai_NonReleaseMods" xml:space="preserve"><value>Review these pre-release mods before approving. {0}</value></data>
+  <data name="Ai_TaskSummaryTitle" xml:space="preserve"><value>Task results ({0})</value></data>
+  <data name="Ai_TaskSummaryBuilt" xml:space="preserve"><value>The instance was created and mod files were verified.</value></data>
+  <data name="Ai_TaskSummaryMemory" xml:space="preserve"><value>Memory settings were saved.</value></data>
+  <data name="Ai_TaskSummaryJava" xml:space="preserve"><value>Java settings were saved.</value></data>
+  <data name="Ai_TaskSummaryRunning" xml:space="preserve"><value>The game process was running at launch. Its later status is unconfirmed.</value></data>
+  <data name="Ai_TaskSummaryExited" xml:space="preserve"><value>The game process exited.</value></data>
+  <data name="Ai_TaskSummaryLaunchFailed" xml:space="preserve"><value>Launch failed. Check the diagnostic information.</value></data>
+  <data name="Ai_TaskSummaryRepaired" xml:space="preserve"><value>Repair was performed. A new launch has not been verified.</value></data>
+  <data name="Ai_TaskSummaryRejected" xml:space="preserve"><value>The user declined the remaining steps.</value></data>
+  <data name="Ai_TaskSummaryIncomplete" xml:space="preserve"><value>Some tasks remain incomplete. Review the actions already performed.</value></data>
 </root>

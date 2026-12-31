@@ -62,6 +62,7 @@ public sealed class InstanceActivityCoordinator
         var key = NormalizeKey(directory);
         lock (sync)
         {
+            if (cleanups.Contains(key)) throw new InstanceCleanupBusyException();
             if (deletions.Contains(key))
                 throw new InstanceBusyException(InstanceBusyReason.Deleting);
             if (renames.Contains(key))
@@ -88,6 +89,7 @@ public sealed class InstanceActivityCoordinator
         var key = NormalizeKey(directory);
         lock (sync)
         {
+            if (cleanups.Contains(key)) throw new InstanceCleanupBusyException();
             if (exports.ContainsKey(key))
                 throw new InstanceBusyException(InstanceBusyReason.Exporting);
             if (renames.Contains(key))
@@ -108,6 +110,7 @@ public sealed class InstanceActivityCoordinator
         var key = NormalizeKey(directory);
         lock (sync)
         {
+            if (cleanups.Contains(key)) throw new InstanceCleanupBusyException();
             if (exports.ContainsKey(key))
                 throw new InstanceBusyException(InstanceBusyReason.Exporting);
             if (deletions.Contains(key))

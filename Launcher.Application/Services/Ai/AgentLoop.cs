@@ -37,7 +37,12 @@ public sealed class AgentLoop(
         logger.LogInformation("AI turn started. ChatId={ChatId} HistoryCount={Count} Provider={Provider} ProviderId={ProviderId} Model={Model}",
             session.Id, session.Messages.Count, configuration.Provider, configuration.ProviderId, safeModel);
         prompt = AnalyzeErrorTextTool.Sanitize(prompt);
-        var context = new AgentToolContext { ChatId = session.Id, LinkedInstance = linkedInstance, UserText = prompt };
+        var context = new AgentToolContext
+        {
+            ChatId = session.Id, LinkedInstance = linkedInstance, UserText = prompt, Environment = configuration.Environment
+        };
+        var tasks = context.Tasks;
+        var turnState = new LlmTurnState();
         var disabledReplies = 0;
         var planRejections = 0;
         publish(new(AgentEventKind.AgentStart));
@@ -54,6 +59,12 @@ public sealed class AgentLoop(
             else
             {
                 context.Build.Request.Read(session, prompt);
+                if (!context.Build.Request.Active)
+                    context.Maintenance.Read(prompt);
+                if (!context.Maintenance.Requested)
+                    tasks.Plan(context.Build.Request, prompt);
+                if (tasks.Current is not null)
+                    logger.LogInformation("AI composite run started. ChatId={ChatId} Task={Task}", session.Id, tasks.Current);
                 if (context.Build.Request.HasPins && session.Messages.LastOrDefault() is
                     { Role: ChatRole.Assistant, IsFinal: true } previous)
                     context.Build.SearchCheckpoint = previous.Parts.FirstOrDefault(p => p.Kind == ChatPartKind.BuildStatus &&
@@ -64,7 +75,7 @@ public sealed class AgentLoop(
                     context.Build.Retained = context.Build.Request.RecoveredPlan is { } previousPlan
                         ? BuildPlanContinuity.Remaining(previousPlan, context.Build.Request.RetryEdits ?? prompt) ?? previousPlan.Mods
                         : BuildPlanContinuity.Retained(session, prompt);
-                if (linkedInstance is null && !context.Build.Request.InspectBuild && context.Build.Request.RecoveredPlan is null)
+                if (!tasks.Continuing && linkedInstance is null && !context.Build.Request.InspectBuild && context.Build.Request.RecoveredPlan is null)
                     context.Build.Discovery.Restore(session);
             }
             for (var step = 0; step < MaximumSteps; step++)
@@ -140,7 +151,7 @@ public sealed class AgentLoop(
                 if (recovering)
                     logger.LogInformation("AI version recovery. ChatId={ChatId} Reason={Reason} Steps={Steps}",
                         session.Id, context.Build.PendingIssue!.Split('\n')[0], context.Build.RecoverySteps);
-                var (reply, advertised) = await GenerateAsync(session, context, configuration, publish, cancellationToken)
+                var (reply, advertised) = await GenerateAsync(session, context, turnState, configuration, publish, cancellationToken)
                     .ConfigureAwait(false);
                 var calls = reply.Parts.Where(p => p.Kind == ChatPartKind.ToolCall).ToArray();
                 error = reply.Parts[0].Error;
@@ -160,15 +171,17 @@ public sealed class AgentLoop(
                     error = ChatError.StepLimit;
                     reply = reply with { Parts = [new(ChatPartKind.Text, ChatPartState.Error, reply.Parts[0].Text, error)] };
                 }
+                if (tasks.Continuing && calls.Length == 0)
+                    reply = reply with { Parts = [tasks.Report(context) with { Error = error }] };
                 publish(new(AgentEventKind.MessageEnd, reply));
                 // Some models emit the plan as a complete text answer, then need a separate
                 // generation to request the approval card. Never infer a tool call from text.
-                var followUp = calls.Length == 0 && error == ChatError.None && !context.Closed
+                var followUp = !tasks.Continuing && calls.Length == 0 && error == ChatError.None && !context.Closed
                     && !context.Build.Request.Active && !recovering
                     && !context.LaunchState.InLaunchFlow && context.Inspection is null && !context.Build.PlanFollowUp && context.Build.Created is null && !context.Build.Discovery.ResolutionFailed
                     && context.Build.Prepared is null
                     && context.Build.HasVersions(reply.Parts[0].Text);
-                if (!recovering && context.Build.Created is null && error == ChatError.None)
+                if (!tasks.Continuing && !recovering && context.Build.Created is null && error == ChatError.None)
                     context.Build.RecordPlan(reply.Parts[0].Text);
                 if (calls.Length == 0 && !followUp)
                 {
@@ -181,6 +194,7 @@ public sealed class AgentLoop(
                 context.Build.PlanFollowUp = followUp;
 
                 session = await CommitAsync(session, reply).ConfigureAwait(false);
+                var results = tasks.Continuing ? new List<ToolExecution>(calls.Length) : null;
                 foreach (var part in calls)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
@@ -190,6 +204,8 @@ public sealed class AgentLoop(
                     cancellationToken.ThrowIfCancellationRequested();
                     if (result.Parts[0].Error == ChatError.Audit)
                         throw new ChatException(ChatError.Audit);
+                    if (results is not null && result.Parts[0].Tool is { } execution)
+                        results.Add(execution);
                     if (context.Build.Request.WantsCreation &&
                         result.Parts[0].Tool is { Name: "create_instance", Stage: ToolStage.Rejected })
                         context.Build.PendingIssue = "rejected";
@@ -217,16 +233,34 @@ public sealed class AgentLoop(
                 }
                 // Finish the model's batch under its original permissions before
                 // dispatching host steps. Never adopt a queued installation request.
+                var previousTask = tasks.Current;
                 if (context.Build.Created is not null)
                 {
-                    var report = await builds.CompleteAsync(session, context, AppendBuildMessageAsync,
+                    var built = await builds.CompleteAsync(session, context, AppendBuildMessageAsync,
                         publish, cancellationToken).ConfigureAwait(false);
-                    final = session.Next(ChatRole.Assistant, [report]);
-                    publish(new(AgentEventKind.MessageStart, final));
-                    publish(new(AgentEventKind.MessageEnd, final));
-                    publish(new(AgentEventKind.TurnEnd));
-                    break;
+                    if (tasks.Current != AgentTaskCoordinator.Step.Build)
+                    {
+                        final = Finish(built.Report);
+                        break;
+                    }
+                    var checkpoint = session.Next(ChatRole.Assistant, [built.Report]);
+                    session = await CommitAsync(session, checkpoint).ConfigureAwait(false);
+                    publish(new(AgentEventKind.MessageStart, checkpoint));
+                    publish(new(AgentEventKind.MessageEnd, checkpoint));
+                    context = tasks.AfterBuild(context, built);
                 }
+                else if (results is not null)
+                {
+                    context = tasks.AfterBatch(context, results);
+                    if (tasks.Current is null || context.Lifetime.RunStopped)
+                    {
+                        final = Finish(tasks.Report(context));
+                        break;
+                    }
+                }
+                if (tasks.Current != previousTask)
+                    logger.LogInformation("AI task advanced. ChatId={ChatId} Previous={Previous} Next={Next}",
+                        session.Id, previousTask, tasks.Current);
                 publish(new(AgentEventKind.TurnEnd));
                 if (context.RepairState.Cycle?.Terminal is not null)
                     break;
@@ -243,6 +277,12 @@ public sealed class AgentLoop(
             publish(new(AgentEventKind.TurnEnd, Error: error));
         }
 
+        if (final is null && tasks.Continuing)
+        {
+            final = session.Next(ChatRole.Assistant, [tasks.Report(context) with { Error = error }]);
+            publish(new(AgentEventKind.MessageStart, final));
+            publish(new(AgentEventKind.MessageEnd, final));
+        }
         if (context.RepairState.Cycle is { } cycle && (cycle.Terminal is not null || cycle.Attempts.Count > 0))
         {
             // A tool-free, deterministic conclusion survives provider outages, cancellation and step limits.
@@ -315,7 +355,7 @@ public sealed class AgentLoop(
     }
 
     private async Task<(ChatMessage Reply, IReadOnlyList<AgentToolDefinition> Advertised)> GenerateAsync(
-        ChatSession session, AgentToolContext context,
+        ChatSession session, AgentToolContext context, LlmTurnState turnState,
         ChatConfiguration configuration, Action<AgentEvent> publish, CancellationToken cancellationToken)
     {
         var reply = session.Next(ChatRole.Assistant, [new(ChatPartKind.Text, ChatPartState.Pending, "")]);
@@ -344,6 +384,16 @@ public sealed class AgentLoop(
             cancellationToken.ThrowIfCancellationRequested();
             // Hold planning prose until it can be checked against actual tool events.
             // A correction is a new generation, never a synthetic write or consent.
+            if (calls.Count == 0 && !context.Closed && input.Tools.Count > 0 && context.Tasks.TryCorrect())
+            {
+                logger.LogInformation("AI task still pending. ChatId={ChatId} Task={Task}", session.Id, context.Tasks.Current);
+                text.Clear();
+                await ReadReplyAsync(input with
+                {
+                    SystemPrompt = input.SystemPrompt + "\n本步尚未完成。若证据充分，请调用本步工具继续；缺少必要信息时停止，不得编造执行结果。"
+                }).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
+            }
             while (calls.Count == 0 && !context.Closed &&
                 request.Correct(input, context.Build) is { } correction)
             {
@@ -353,6 +403,8 @@ public sealed class AgentLoop(
                 await ReadReplyAsync(correction).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
             }
+            if (context.Tasks.Continuing && calls.Count > 0)
+                text.Clear();
             if (request.Review(context.Build, text.ToString(), calls.Count != 0, context.Closed) is { } reviewed)
             {
                 if (calls.Count == 0)
@@ -385,7 +437,13 @@ public sealed class AgentLoop(
         {
             advertised = input.Tools;
             var prior = reply.Usage;
-            await foreach (var delta in client.StreamAsync(configuration, input, cancellationToken).ConfigureAwait(false))
+            // Corrections can further narrow the advertised tools after prompt construction.
+            var requestWithState = input with
+            {
+                ReplyId = reply.Id, TurnState = turnState,
+                SystemPrompt = input.SystemPrompt + AgentSkills.Describe(input.Tools)
+            };
+            await foreach (var delta in client.StreamAsync(configuration, requestWithState, cancellationToken).ConfigureAwait(false))
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (delta.Usage is { } usage)
@@ -419,7 +477,7 @@ public sealed class AgentLoop(
                     continue;
 
                 text.Append(chunk);
-                if (!request.Active)
+                if (!request.Active && !context.Tasks.Continuing)
                     publish(new(AgentEventKind.MessageUpdate, reply, Delta: chunk));
             }
         }

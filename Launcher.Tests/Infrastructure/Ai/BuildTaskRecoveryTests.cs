@@ -105,6 +105,8 @@ public sealed class BuildTaskRecoveryTests
     [Theory]
     [InlineData("所有模组都是正式版。")]
     [InlineData("这些模组完全兼容。")]
+    [InlineData("版本文件已逐一核对，不需要实际启动游戏后再测试。")]
+    [InlineData("11 个模组全部与 Loader 0.16.0 兼容。")]
     [InlineData("All mods are fully compatible.")]
     public void ReviewWithholdsUnverifiedReleaseGuarantees(string claim)
     {

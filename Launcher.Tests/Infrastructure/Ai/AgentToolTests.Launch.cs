@@ -29,12 +29,13 @@ public sealed partial class AgentToolTests
         var scope = new AgentLaunchScope(instances, prefs, host);
         var activity = new InstanceActivityCoordinator();
         return [new RemoveRepairModTool(catalog, new RepairBoundary(), activity),
-            new DisableRepairModTool(catalog, new RepairBoundary(), activity), new AddRepairModTool(catalog, catalog, activity),
+            new DisableRepairModTool(catalog, new RepairBoundary(), activity), new AddRepairModTool(catalog, catalog, activity, new RepairBoundary()),
             new InspectLaunchTool(scope), new AuthorizeLaunchOptionTool(scope),
+            new CloseGameTool(launches, scope), new RecycleRepairBackupTool(scope, backupCleanup),
             new LaunchInstanceTool(scope, host, launches), new ReadLaunchDiagnosticsTool(launches, scope),
             new RepairGameFilesTool(scope, launches, activity, host),
             new InstallRequiredJavaTool(scope, launches, activity, host, host),
-            new InstallMissingModTool(scope, launches, activity, new EmbeddedModNameLocalizationService(), catalog, catalog),
+            new InstallMissingModTool(scope, launches, activity, new EmbeddedModNameLocalizationService(), catalog, catalog, new RepairBoundary()),
             new ModRecommendationsTool(), new AnalyzeErrorTextTool(new LaunchErrorTextAnalyzer()),
             new InspectInstanceTool(scope, host, catalog, host, host),
             new SetInstanceMemoryTool(scope, instances, activity, host),
@@ -302,6 +303,8 @@ public sealed partial class AgentToolTests
         internal bool TimeoutOnce;
         internal LaunchRequestOptions? Options;
         internal GameLaunchSession? Session;
+        internal GameRuntimeEvidence Evidence = new();
+        internal Func<GameCloseRequestResult>? Close;
         internal Exception? Failure;
         internal Action? Launched;
         internal TaskCompletionSource<LaunchExitResult> Exit { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -321,7 +324,8 @@ public sealed partial class AgentToolTests
                 return WaitForTimeoutAsync(ct);
             if (Failure is not null)
                 throw Failure;
-            Session = new(instance.InstanceDirectory, instance.Name, Exit.Task);
+            Session = new(instance.InstanceDirectory, instance.Name, Exit.Task,
+                runtimeEvidence: () => Evidence, closeRequest: Close);
             Launched?.Invoke();
             return Task.FromResult(Session);
         }

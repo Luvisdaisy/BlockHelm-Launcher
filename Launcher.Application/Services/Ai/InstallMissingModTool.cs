@@ -9,14 +9,21 @@ using Launcher.Domain.Models;
 namespace Launcher.Application.Services.Ai;
 
 public sealed class InstallMissingModTool(AgentLaunchScope scope, AgentLaunchTracker tracker,
-    InstanceActivityCoordinator activity, IModNameLocalizationService names, IResourceCatalogService catalog, IModService mods)
-    : AgentRepairTool("install_missing_mod", "Resolve a missing dependency from the diagnostic and embedded mod ID " +
-        "catalog. Ask to install one compatible verified release. Never replace a mod or install other dependencies.",
+    InstanceActivityCoordinator activity, IModNameLocalizationService names, IResourceCatalogService catalog, IModService mods,
+    IRepairBoundary boundary)
+    : AgentRepairTool("install_missing_mod", "Resolve a missing dependency from the diagnostic. Enable a uniquely " +
+        "matching disabled mod when compatible, or ask to install one verified release. Never replace a mod.",
         scope, tracker, activity)
 {
     private protected override async Task<RepairPlan> ResolveAsync(GameInstance instance, LauncherSettings prefs,
         AgentFailure failure, CancellationToken ct)
     {
+        var installed = await mods.GetModsAsync(instance, ct);
+        if (DisabledRepairDependency.Find(failure, null, installed) is { } disabled)
+        {
+            boundary.Validate(instance, prefs);
+            return await DisabledRepairDependency.PlanAsync(instance, disabled, boundary, ct);
+        }
         var missing = failure.Details.Where(d => d.Kind == LaunchFailureDetailKind.MissingDependency).ToArray();
         var id = missing.FirstOrDefault()?.DependencyId ?? missing.FirstOrDefault()?.DependencyName;
         if (instance.Loader == LoaderKind.Vanilla || string.IsNullOrWhiteSpace(id) ||
@@ -37,7 +44,6 @@ public sealed class InstallMissingModTool(AgentLaunchScope scope, AgentLaunchTra
             !VersionDirectoryName.IsSafeDirectoryName(version.FileName))
             throw new ToolException("no_verified_dependency_version");
 
-        var installed = await mods.GetModsAsync(instance, ct);
         if (missing.Any(d => string.IsNullOrWhiteSpace(d.ModName) || !installed.Any(m =>
                 m.IsEnabled && (m.ModId == d.ModName || m.Name == d.ModName) &&
                 (d.ModVersion is null || m.Version == d.ModVersion))))
@@ -72,6 +78,8 @@ public sealed class InstallMissingModTool(AgentLaunchScope scope, AgentLaunchTra
     private protected override async Task<ToolResult> ApplyAsync(GameInstance instance, LauncherSettings prefs,
         RepairPlan plan, IProgress<LauncherProgress> progress, CancellationToken ct)
     {
+        if (plan.Enable is not null)
+            return await DisabledRepairDependency.EnableAsync(instance, plan, mods, ct);
         var version = plan.Mod!;
         await catalog.InstallProjectVersionAsync(version, instance, ct);
         var effect = new ToolEffect(instance.Name, [version.FileName]);

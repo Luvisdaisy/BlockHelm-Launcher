@@ -17,6 +17,8 @@ internal sealed class AgentBuildState(AgentTaskLifetime lifetime)
     internal bool RecommendationsLoaded { get; set; }
     internal bool RecoveringVersions => PendingIssue?.Split('\n')[0] is
         "api_search_pending" or "loader_incompatible" or "api_unavailable";
+    internal bool CanReselectLoader => Request.WantsCreation && Request.LoaderVersion is null &&
+        PendingIssue?.StartsWith("loader_incompatible\n", StringComparison.Ordinal) == true;
     internal int RecoverySteps { get; set; }
     internal const int MaxRecoverySteps = 2;
     internal IReadOnlyList<PlannedMod> Retained { get; set; } = [];
@@ -44,6 +46,7 @@ internal sealed class AgentBuildState(AgentTaskLifetime lifetime)
     internal Func<Task<bool>>? Rollback { get; set; }
     internal Func<Task<ToolEffect>>? InspectPartialEffect { get; set; }
     internal bool Verified { get; set; }
+    internal AgentInstanceContext? VerifiedTarget { get; set; }
     internal VisiblePlan? ProposedPlan => Discovery.ProposedPlan;
     internal bool PlanFollowUp { get; set; }
     internal string? RollbackStatus { get; set; }

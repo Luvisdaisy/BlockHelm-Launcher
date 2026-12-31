@@ -174,6 +174,9 @@ public partial class App : System.Windows.Application
             services.AddSingleton<IAgentTool, AuthorizeLaunchOptionTool>();
             services.AddSingleton<IAgentTool, LaunchInstanceTool>();
             services.AddSingleton<IAgentTool, ReadLaunchDiagnosticsTool>();
+            services.AddSingleton<IRepairBackupCleanupService, RepairBackupCleanupService>();
+            services.AddSingleton<IAgentTool, CloseGameTool>();
+            services.AddSingleton<IAgentTool, RecycleRepairBackupTool>();
             services.AddSingleton<IAgentTool, RepairGameFilesTool>();
             services.AddSingleton<IAgentTool, InstallRequiredJavaTool>();
             services.AddSingleton<IAgentTool, InstallMissingModTool>();

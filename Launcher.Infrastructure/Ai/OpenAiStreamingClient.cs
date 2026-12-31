@@ -75,13 +75,22 @@ public sealed class OpenAiStreamingClient : ILlmClient, IDisposable
             throw new ChatException(ChatError.Configuration);
 
         // Retry only until the first observable delta. Never replay a partially delivered turn.
+        var disableThinking = false;
         async Task<IAsyncEnumerator<LlmDelta>?> StartAsync()
         {
-            var stream = StreamOpenAiAsync(configuration, input, cancellationToken).GetAsyncEnumerator(cancellationToken);
+            var stream = StreamOpenAiAsync(configuration, input, disableThinking, cancellationToken).GetAsyncEnumerator(cancellationToken);
             try
             {
                 if (await stream.MoveNextAsync().ConfigureAwait(false))
                     return stream;
+            }
+            catch (MissingReasoningException) when (!disableThinking)
+            {
+                await stream.DisposeAsync().ConfigureAwait(false);
+                // Host queries and restored history have no original reasoning to replay.
+                disableThinking = true;
+                logger.LogWarning("AI provider rejected missing reasoning. Retrying once with thinking disabled.");
+                return await StartAsync().ConfigureAwait(false);
             }
             catch
             {
@@ -102,7 +111,7 @@ public sealed class OpenAiStreamingClient : ILlmClient, IDisposable
     }
 
     private async IAsyncEnumerable<LlmDelta> StreamOpenAiAsync(ChatConfiguration configuration,
-        LlmRequest input, [EnumeratorCancellation] CancellationToken cancellationToken)
+        LlmRequest input, bool disableThinking, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         using var request = await CreateRequestAsync(HttpMethod.Post, configuration.BaseUrl, "/chat/completions",
             configuration.HasApiKey ? null : string.Empty, cancellationToken, configuration.ProviderId).ConfigureAwait(false);
@@ -110,14 +119,19 @@ public sealed class OpenAiStreamingClient : ILlmClient, IDisposable
             throw new ChatException(ChatError.Configuration);
 
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(configuration.Stream ? "text/event-stream" : "application/json"));
-        request.Content = JsonContent.Create(BuildBody(configuration, input));
+        var body = BuildBody(configuration, input);
+        if (disableThinking)
+            body["thinking"] = new { type = "disabled" };
+        request.Content = JsonContent.Create(body);
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
             .ConfigureAwait(false);
-        await CheckStatusAsync(response, cancellationToken).ConfigureAwait(false);
+        var deepSeek = IsDeepSeek(configuration);
+        await CheckStatusAsync(response, cancellationToken, deepSeek && !disableThinking && input.Tools.Count > 0)
+            .ConfigureAwait(false);
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
         using var reader = new StreamReader(stream);
         using var idle = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var decoder = new OpenAiStreamDecoder();
+        var decoder = new OpenAiStreamDecoder(captureReasoning: deepSeek);
         if (!configuration.Stream)
         {
             idle.CancelAfter(TimeSpan.FromMinutes(3));
@@ -125,9 +139,11 @@ public sealed class OpenAiStreamingClient : ILlmClient, IDisposable
             var result = decoder.Read(payload, streaming: false);
             if (!decoder.Finished)
                 throw new ChatException(ChatError.InvalidResponse);
+            var calls = decoder.Complete();
+            SaveReasoning();
             if (result is not null)
                 yield return result;
-            foreach (var call in decoder.Complete())
+            foreach (var call in calls)
                 yield return new(Call: call);
             yield break;
         }
@@ -168,13 +184,29 @@ public sealed class OpenAiStreamingClient : ILlmClient, IDisposable
             }
         }
 
-        foreach (var call in decoder.Complete())
+        var completedCalls = decoder.Complete();
+        SaveReasoning();
+        foreach (var call in completedCalls)
             yield return new(Call: call);
+
+        void SaveReasoning()
+        {
+            if (deepSeek && input.ReplyId != Guid.Empty && input.TurnState is { } state)
+                state.Reasoning[input.ReplyId] = decoder.ReasoningContent;
+        }
     }
+
+    private static bool IsDeepSeek(ChatConfiguration config) =>
+        config.Provider != ChatProvider.Unsloth &&
+        (config.Model.StartsWith("deepseek", StringComparison.OrdinalIgnoreCase) ||
+         Uri.TryCreate(config.BaseUrl, UriKind.Absolute, out var uri) &&
+         (uri.Host.Equals("api.deepseek.com", StringComparison.OrdinalIgnoreCase) ||
+          uri.Host.Equals("deepseek.com", StringComparison.OrdinalIgnoreCase)));
 
     private static Dictionary<string, object> BuildBody(ChatConfiguration config, LlmRequest request)
     {
         var messages = new List<object> { new { role = "system", content = request.SystemPrompt } };
+        var includeReasoning = IsDeepSeek(config) && request.Tools.Count > 0;
         foreach (var message in request.Messages)
         {
             if (message.Role == ChatRole.Tool)
@@ -193,10 +225,18 @@ public sealed class OpenAiStreamingClient : ILlmClient, IDisposable
                     id = p.Tool!.CallId, type = "function",
                     function = new { name = p.Tool.Name, arguments = p.Tool.Arguments }
                 }).ToArray();
+            var reasoning = request.TurnState?.Reasoning.GetValueOrDefault(message.Id) ?? string.Empty;
             if (calls.Length > 0)
-                messages.Add(new { role = "assistant", content = text, tool_calls = calls });
+                messages.Add(includeReasoning
+                    ? new { role = "assistant", content = text, tool_calls = calls, reasoning_content = reasoning }
+                    : (object)new { role = "assistant", content = text, tool_calls = calls });
             else if (text.Length > 0)
-                messages.Add(new { role = message.Role == ChatRole.User ? "user" : "assistant", content = text });
+            {
+                if (message.Role == ChatRole.Assistant && includeReasoning)
+                    messages.Add(new { role = "assistant", content = text, reasoning_content = reasoning });
+                else
+                    messages.Add(new { role = message.Role == ChatRole.User ? "user" : "assistant", content = text });
+            }
         }
 
         var body = new Dictionary<string, object> { ["model"] = config.Model, ["stream"] = config.Stream, ["messages"] = messages };
@@ -263,7 +303,10 @@ public sealed class OpenAiStreamingClient : ILlmClient, IDisposable
         }
     }
 
-    private async Task CheckStatusAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    private sealed class MissingReasoningException : Exception;
+
+    private async Task CheckStatusAsync(HttpResponseMessage response, CancellationToken cancellationToken,
+        bool allowThinkingFallback = false)
     {
         if (response.IsSuccessStatusCode)
             return;
@@ -287,6 +330,10 @@ public sealed class OpenAiStreamingClient : ILlmClient, IDisposable
         }
 
         var failure = OpenAiStreamDecoder.ReadFailure(body);
+        if (allowThinkingFallback && status == 400 && failure?.Message is { } detail &&
+            detail.Contains("reasoning_content", StringComparison.OrdinalIgnoreCase) &&
+            detail.Contains("must be passed back", StringComparison.OrdinalIgnoreCase))
+            throw new MissingReasoningException();
         var transient = response.StatusCode is HttpStatusCode.TooManyRequests or HttpStatusCode.RequestTimeout
             or HttpStatusCode.InternalServerError or HttpStatusCode.BadGateway
             or HttpStatusCode.ServiceUnavailable or HttpStatusCode.GatewayTimeout;

@@ -21,6 +21,7 @@ using System.Diagnostics;
 using System.IO;
 using Launcher.Application;
 using Launcher.Application.Services;
+using Microsoft.Extensions.Logging;
 
 namespace Launcher.Infrastructure.Minecraft;
 
@@ -49,19 +50,21 @@ internal interface ILaunchCrashMonitorSession
 
 internal sealed record LaunchCrashMonitorResult(LaunchFailureReport Report);
 
-internal sealed class LaunchCrashMonitor : ILaunchCrashMonitor
+internal sealed class LaunchCrashMonitor(ILogger? logger = null) : ILaunchCrashMonitor
 {
     public ILaunchCrashMonitorSession CreateSession(string minecraftDirectory, string instanceDirectory, string versionName)
     {
-        return new Session(minecraftDirectory, instanceDirectory, versionName);
+        return new Session(minecraftDirectory, instanceDirectory, versionName, logger);
     }
 
     private sealed class Session : ILaunchCrashMonitorSession
     {
         private readonly string instanceDirectory;
+        private readonly ILogger? logger;
         private readonly DateTimeOffset createdAt = DateTimeOffset.UtcNow;
         private readonly LaunchSessionDiagnosticCollector diagnosticCollector;
         private readonly GameStartupLogReadinessDetector startupReadinessDetector = new();
+        private readonly GameRuntimeLogEvidence runtimeLogEvidence = new();
         private LaunchOutputCapture? outputCapture;
 
         public Task GameOutputReady => startupReadinessDetector.Ready;
@@ -69,9 +72,11 @@ internal sealed class LaunchCrashMonitor : ILaunchCrashMonitor
         public Session(
             string minecraftDirectory,
             string instanceDirectory,
-            string versionName)
+            string versionName,
+            ILogger? logger)
         {
             this.instanceDirectory = instanceDirectory;
+            this.logger = logger;
             diagnosticCollector = new LaunchSessionDiagnosticCollector(minecraftDirectory, instanceDirectory);
         }
 
@@ -132,7 +137,9 @@ internal sealed class LaunchCrashMonitor : ILaunchCrashMonitor
         {
             EnsureOutputCaptureStarted(process, context);
             var exitTask = MonitorProcessExitAsync(process, context);
-            return new GameLaunchSession(context.InstanceDirectory, context.InstanceName, exitTask);
+            var controls = new GameProcessControls(process, runtimeLogEvidence, logger);
+            return new GameLaunchSession(context.InstanceDirectory, context.InstanceName, exitTask,
+                runtimeEvidence: controls.GetEvidence, closeRequest: controls.RequestClose);
         }
 
         public async Task CompleteCanceledStartupAsync(Process process)
@@ -199,7 +206,8 @@ internal sealed class LaunchCrashMonitor : ILaunchCrashMonitor
             outputCapture = new LaunchOutputCapture(
                 outputPath,
                 context.SensitiveValues,
-                lineObserver: startupReadinessDetector.Observe);
+                lineObserver: startupReadinessDetector.Observe,
+                sourceLineObserver: runtimeLogEvidence.Observe);
             outputCapture.Start(process);
         }
 

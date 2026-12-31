@@ -11,7 +11,7 @@ using Launcher.Domain.Models.Ai;
 
 namespace Launcher.Infrastructure.Ai;
 
-internal sealed class OpenAiStreamDecoder
+internal sealed class OpenAiStreamDecoder(bool captureReasoning = false)
 {
     private sealed class PendingCall
     {
@@ -21,10 +21,12 @@ internal sealed class OpenAiStreamDecoder
     }
 
     private readonly SortedDictionary<int, PendingCall> calls = [];
+    private readonly StringBuilder reasoning = new();
     private string? finish;
     private bool thinking;
 
     public bool Finished => finish is not null;
+    internal string ReasoningContent => reasoning.ToString();
 
     public LlmDelta? Read(string payload, bool streaming = true)
     {
@@ -53,13 +55,20 @@ internal sealed class OpenAiStreamDecoder
                 foreach (var chunk in chunks.EnumerateArray())
                     Append(chunk, streaming ? chunk.GetProperty("index").GetInt32() : calls.Count);
 
-            if (delta.TryGetProperty("content", out var text) && text.GetString() is { Length: > 0 } value)
-                return new(Text: value, Usage: usage);
-
-            // Thinking is a UI signal, never send private reasoning to the transcript, logs or next request.
-            if (!thinking && (HasText(delta, "reasoning_content") || HasText(delta, "reasoning")))
-            {
+            // DeepSeek requires reasoning_content on subsequent tool-enabled requests.
+            // Keep it separate from user-visible text and never log or persist it.
+            var hasReasoning = HasText(delta, "reasoning_content") || HasText(delta, "reasoning");
+            if (captureReasoning && delta.TryGetProperty("reasoning_content", out var content)
+                && content.ValueKind == JsonValueKind.String)
+                reasoning.Append(content.GetString());
+            var signal = !thinking && hasReasoning;
+            if (signal)
                 thinking = true;
+            if (delta.TryGetProperty("content", out var text) && text.GetString() is { Length: > 0 } value)
+                return new(Text: value, Reasoning: signal, Usage: usage);
+
+            if (signal)
+            {
                 return new(Reasoning: true, Usage: usage);
             }
             return usageOnly;

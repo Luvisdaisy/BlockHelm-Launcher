@@ -109,8 +109,18 @@ public sealed partial class MainViewModel
         await HomePage.ForceLaunchIgnoringJavaRequirementAsync(targetInstance);
     }
 
-    partial void OnCurrentPageChanged(string value)
+    partial void OnCurrentPageChanged(string? oldValue, string newValue)
     {
+        if (newValue == NavigationCatalog.AiPage)
+        {
+            var selectedName = oldValue switch
+            {
+                NavigationCatalog.HomePage => HomePage.SelectedInstance?.Name,
+                NavigationCatalog.GameSettingsPage when GameSettingsPage.IsDetailsStep => GameSettingsPage.InstanceList.SelectedInstance?.Instance.Name,
+                _ => null
+            };
+            AiPage.PageEnvironment = AgentPageEnvironment.Capture(oldValue ?? NavigationCatalog.AiPage, selectedName);
+        }
         UpdateNavigationSelection();
         ObserveShellTask(ActivateCurrentPageAsync(), "activate current page");
     }

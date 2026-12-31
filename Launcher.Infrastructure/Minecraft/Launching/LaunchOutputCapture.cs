@@ -29,6 +29,7 @@ internal sealed class LaunchOutputCapture
     private readonly long maxOutputBytes;
     private readonly int maxLineCharacters;
     private readonly Action<string>? lineObserver;
+    private readonly Action<string, string>? sourceLineObserver;
     private readonly Channel<CapturedLine> channel = Channel.CreateBounded<CapturedLine>(
         new BoundedChannelOptions(1024)
         {
@@ -47,13 +48,15 @@ internal sealed class LaunchOutputCapture
         IReadOnlyList<string> sensitiveValues,
         long maxOutputBytes = DefaultMaxOutputBytes,
         int maxLineCharacters = DefaultMaxLineCharacters,
-        Action<string>? lineObserver = null)
+        Action<string>? lineObserver = null,
+        Action<string, string>? sourceLineObserver = null)
     {
         this.outputPath = outputPath;
         this.sensitiveValues = sensitiveValues;
         this.maxOutputBytes = maxOutputBytes;
         this.maxLineCharacters = maxLineCharacters;
         this.lineObserver = lineObserver;
+        this.sourceLineObserver = sourceLineObserver;
     }
 
     public void Start(Process process)
@@ -189,6 +192,7 @@ internal sealed class LaunchOutputCapture
 
         var redacted = redactor.RedactLine(line);
         lineObserver?.Invoke(redacted);
+        sourceLineObserver?.Invoke(source, redacted);
         lock (tailLock)
         {
             tail.Enqueue(redacted);

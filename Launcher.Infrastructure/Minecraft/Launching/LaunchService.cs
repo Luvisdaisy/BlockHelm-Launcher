@@ -69,7 +69,7 @@ public sealed partial class LaunchService : ILaunchService
             accountSessionService,
             new GameFileIntegrityService(downloadSpeedLimitState),
             new LaunchGameLauncherFactory(downloadSpeedLimitState),
-            new LaunchCrashMonitor(),
+            new LaunchCrashMonitor(logger),
             new LaunchCommandRunner(),
             javaRuntimeSelectionService,
             javaRuntimeProvisioningService,
@@ -101,7 +101,7 @@ public sealed partial class LaunchService : ILaunchService
             accountSessionService,
             gameFileIntegrityService,
             new LaunchGameLauncherFactory(downloadSpeedLimitState),
-            new LaunchCrashMonitor(),
+            new LaunchCrashMonitor(logger),
             new LaunchCommandRunner(),
             javaRuntimeSelectionService,
             javaRuntimeProvisioningService,
@@ -341,11 +341,7 @@ public sealed partial class LaunchService : ILaunchService
                 process.Id,
                 readiness);
             var session = startedProcess.CrashMonitorSession.CreateGameLaunchSession(process, diagnosticContext);
-            return new GameLaunchSession(
-                session.InstanceDirectory,
-                session.InstanceName,
-                LogGameExitAsync(session.ExitTask, diagnosticContext),
-                preparedRuntime.Warnings);
+            return session.WithExitTask(LogGameExitAsync(session.ExitTask, diagnosticContext), preparedRuntime.Warnings);
         }
         catch (LaunchProcessExitedException)
         {

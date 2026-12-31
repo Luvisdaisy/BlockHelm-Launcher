@@ -379,10 +379,20 @@
   <data name="Ai_DisableMod" xml:space="preserve"><value>禁用模组</value></data>
   <data name="Ai_RemoveMod" xml:space="preserve"><value>移除模组并保留备份</value></data>
   <data name="Ai_AllowRepair" xml:space="preserve"><value>允许本次自动修复</value></data>
-  <data name="Ai_CycleHint" xml:space="preserve"><value>同意后将执行以上改动并启动游戏验证。本次最多 {0} 轮，后续可自动增删、禁用或更新该实例的模组、下载依赖及调整内存和 Java 设置。可随时停止，已完成的改动会保留。</value></data>
+  <data name="Ai_CycleHint" xml:space="preserve"><value>同意后将执行以上改动并启动游戏验证。本次最多 {0} 轮，后续可自动增删、启用、禁用或更新该实例的模组、下载依赖及调整内存和 Java 设置。可随时停止，已完成的改动会保留。</value></data>
   <data name="Ai_RepairVerifying" xml:space="preserve"><value>正在启动验证（{0}/{1}）</value></data>
   <data name="Ai_RepairRejected" xml:space="preserve"><value>已拒绝修复，未更改实例或启动游戏。</value></data>
-  <data name="Ai_RepairReady" xml:space="preserve"><value>游戏已正常启动，验证通过。</value></data>
+  <data name="Ai_RepairReady" xml:space="preserve"><value>验证期间进程仍在运行，尚未确认进入游戏。</value></data>
+  <data name="Ai_WindowObserved" xml:space="preserve"><value>已检测到游戏窗口，尚未确认进入世界。</value></data>
+  <data name="Ai_WorldLoading" xml:space="preserve"><value>本次启动已开始加载本地世界，尚未确认进入。</value></data>
+  <data name="Ai_WorldEntered" xml:space="preserve"><value>本次启动的日志确认玩家曾进入本地世界。</value></data>
+  <data name="Ai_WorldExited" xml:space="preserve"><value>日志确认玩家曾进入本地世界，随后进程正常退出。</value></data>
+  <data name="Ai_CleanExit" xml:space="preserve"><value>验证期间进程正常退出，尚未确认进入世界。已停止自动修改。</value></data>
+  <data name="Ai_EnableMod" xml:space="preserve"><value>重新启用原有模组</value></data>
+  <data name="Ai_CloseGame" xml:space="preserve"><value>请求正常关闭游戏</value></data>
+  <data name="Ai_CloseGameHint" xml:space="preserve"><value>仅向本会话启动的游戏窗口发送关闭请求。请先保存进度。若游戏无响应，不会强制结束进程。</value></data>
+  <data name="Ai_RecycleBackup" xml:space="preserve"><value>将修复备份移入回收站</value></data>
+  <data name="Ai_RecycleBackupHint" xml:space="preserve"><value>仅处理上方列出的 .removed 备份，保留当前模组。如需回滚，请先从系统回收站还原。</value></data>
   <data name="Ai_RepairLimit" xml:space="preserve"><value>已达到 {0} 轮修复上限，仍未通过启动验证。请转人工处理。</value></data>
   <data name="Ai_RepairStopped" xml:space="preserve"><value>自动修复已停止，尚未确认问题解决。</value></data>
   <data name="Ai_RepairLine" xml:space="preserve"><value>第 {0} 轮 · 报错：{1}。修复操作：{2}。结果：{3}</value></data>
@@ -1777,4 +1787,14 @@
   <data name="Ai_ModRollback" xml:space="preserve"><value>{2} 要求加载器至少为 {1}，当前为 {0}。实例已回滚。回复“重试一次”可重新匹配模组，安装前会再次请求审批。</value></data>
   <data name="Ai_RetryRootChanged" xml:space="preserve"><value>游戏目录已更改，无法沿用上次任务。请确认目录后重新提出创建请求。</value></data>
   <data name="Ai_NonReleaseMods" xml:space="preserve"><value>以下模组使用非正式版，请确认是否接受。{0}</value></data>
+  <data name="Ai_TaskSummaryTitle" xml:space="preserve"><value>任务结果（{0}）</value></data>
+  <data name="Ai_TaskSummaryBuilt" xml:space="preserve"><value>实例已创建，模组文件已核验。</value></data>
+  <data name="Ai_TaskSummaryMemory" xml:space="preserve"><value>内存设置已保存。</value></data>
+  <data name="Ai_TaskSummaryJava" xml:space="preserve"><value>Java 设置已保存。</value></data>
+  <data name="Ai_TaskSummaryRunning" xml:space="preserve"><value>启动时游戏进程已运行，后续运行状态未确认。</value></data>
+  <data name="Ai_TaskSummaryExited" xml:space="preserve"><value>游戏进程已退出。</value></data>
+  <data name="Ai_TaskSummaryLaunchFailed" xml:space="preserve"><value>启动失败，请查看诊断信息。</value></data>
+  <data name="Ai_TaskSummaryRepaired" xml:space="preserve"><value>已执行修复，尚未重新启动验证。</value></data>
+  <data name="Ai_TaskSummaryRejected" xml:space="preserve"><value>用户拒绝了后续步骤。</value></data>
+  <data name="Ai_TaskSummaryIncomplete" xml:space="preserve"><value>仍有任务未完成，请检查已执行的操作。</value></data>
 </root>

@@ -6,6 +6,7 @@
 
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Text;
 
 namespace Launcher.Infrastructure.Minecraft;
 
@@ -105,18 +106,39 @@ internal interface IGameWindowReadinessProbe
 
 internal sealed class WindowsGameWindowReadinessProbe : IGameWindowReadinessProbe
 {
+    internal static bool IsVisibleGameWindow(IntPtr window, int processId)
+    {
+        if (!IsVisibleOwnedWindow(window, processId))
+            return false;
+
+        var className = new StringBuilder(256);
+        return GetClassName(window, className, className.Capacity) > 0
+               && (className.ToString().Equals("GLFW30", StringComparison.OrdinalIgnoreCase)
+                   || className.ToString().Equals("LWJGL", StringComparison.OrdinalIgnoreCase));
+    }
+
+    internal static bool IsVisibleOwnedWindow(IntPtr window, int processId)
+    {
+        if (!OperatingSystem.IsWindows() || window == IntPtr.Zero)
+            return false;
+
+        GetWindowThreadProcessId(window, out var ownerProcessId);
+        return ownerProcessId == unchecked((uint)processId)
+               && IsWindowVisible(window)
+               && GetWindowRect(window, out var bounds)
+               && bounds.Right > bounds.Left && bounds.Bottom > bounds.Top;
+    }
+
     public bool HasVisibleTopLevelWindow(int processId)
     {
+        if (!OperatingSystem.IsWindows())
+            return false;
+
         var found = false;
         EnumWindows(
             (window, _) =>
             {
-                GetWindowThreadProcessId(window, out var ownerProcessId);
-                if (ownerProcessId != unchecked((uint)processId)
-                    || !IsWindowVisible(window)
-                    || !GetWindowRect(window, out var bounds)
-                    || bounds.Right <= bounds.Left
-                    || bounds.Bottom <= bounds.Top)
+                if (!IsVisibleOwnedWindow(window, processId))
                 {
                     return true;
                 }
@@ -144,6 +166,9 @@ internal sealed class WindowsGameWindowReadinessProbe : IGameWindowReadinessProb
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetWindowRect(IntPtr window, out WindowBounds bounds);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(IntPtr window, StringBuilder className, int maxCount);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct WindowBounds

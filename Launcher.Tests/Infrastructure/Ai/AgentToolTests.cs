@@ -929,6 +929,7 @@ public sealed partial class AgentToolTests : TestTempDirectory
         public bool InstallsApiTransitively { get; set; }
         public List<string> Installed { get; } = [];
         private readonly List<LocalMod> mods = [new() { FileName = "library.jar", Name = "Library", IsEnabled = true }];
+        public List<LocalMod> Mods => mods;
 
         public Task<IReadOnlyList<MinecraftVersionInfo>> GetVersionsAsync(DownloadSourcePreference preference,
             CancellationToken ct, int limit) => Task.FromResult<IReadOnlyList<MinecraftVersionInfo>>([
@@ -1011,7 +1012,16 @@ public sealed partial class AgentToolTests : TestTempDirectory
             Task.FromResult(mods.Any(m => m.FileName == version.FileName));
         public Task<LocalMod> ImportAsync(GameInstance instance, string path, bool overwrite, CancellationToken ct) =>
             throw new NotSupportedException();
-        public Task SetEnabledAsync(LocalMod mod, bool enabled, CancellationToken ct) => throw new NotSupportedException();
+        public Task SetEnabledAsync(LocalMod mod, bool enabled, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            var destination = enabled ? mod.FullPath[..^".disabled".Length] : mod.FullPath + ".disabled";
+            File.Move(mod.FullPath, destination, overwrite: false);
+            mod.FullPath = destination;
+            mod.FileName = Path.GetFileName(destination);
+            mod.IsEnabled = enabled;
+            return Task.CompletedTask;
+        }
         public Task DeleteAsync(LocalMod mod, CancellationToken ct) => throw new NotSupportedException();
     }
 }

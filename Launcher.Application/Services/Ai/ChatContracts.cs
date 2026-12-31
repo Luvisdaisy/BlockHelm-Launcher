@@ -30,7 +30,18 @@ public interface IChatSessionStore
 }
 
 public sealed record LlmRequest(string SystemPrompt, IReadOnlyList<ChatMessage> Messages,
-    IReadOnlyList<AgentToolDefinition> Tools);
+    IReadOnlyList<AgentToolDefinition> Tools)
+{
+    public Guid ReplyId { get; init; }
+    public LlmTurnState? TurnState { get; init; }
+}
+
+// Protocol state belongs to one RunAsync invocation, never to the durable chat or UI events.
+public sealed class LlmTurnState
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Dictionary<Guid, string> Reasoning { get; } = [];
+}
 
 public sealed record LlmDelta(string? Text = null, bool Reasoning = false, ToolExecution? Call = null,
     TokenUsage? Usage = null);
@@ -56,6 +67,7 @@ public sealed record ChatConfiguration(string BaseUrl, string Model, bool HasApi
 {
     // Set by the crash dialog for one new turn only. Never stored in settings or history.
     public bool AnalyzeFailure { get; init; }
+    public AgentEnvironment? Environment { get; init; }
 
     public static ChatConfiguration? Resolve(ChatSettings settings, string? selectedModel = null)
     {

@@ -63,11 +63,22 @@ internal sealed record AgentFailure(
 }
 
 internal sealed record AgentLaunch(Guid ChatId, Guid LaunchId, GameInstance Instance, string Root,
-    string State, int? ExitCode = null, AgentFailure? Failure = null)
+    string State, int? ExitCode = null, AgentFailure? Failure = null, GameLaunchSession? Session = null,
+    GameRuntimeEvidence? FinalEvidence = null)
 {
+    internal GameRuntimeEvidence Evidence => Session?.GetRuntimeEvidence() ?? FinalEvidence ?? new();
+
+    internal string Progress => Evidence switch
+    {
+        { LocalWorldEnteredObserved: true } => "world_entered",
+        { LocalWorldLoadingObserved: true } => "world_loading",
+        { WindowVisible: true } => "window_visible",
+        _ => "process_only"
+    };
+
     internal object Summary(bool includeEvidence = false) => new
     {
-        LaunchId, instanceName = Instance.Name, State, ExitCode,
+        LaunchId, instanceName = Instance.Name, State, ExitCode, observed = Progress,
         kind = Failure?.Kind.ToString(), category = Failure?.Category?.ToString(),
         fileReason = Failure?.FileReason?.ToString(), Failure?.CurrentJava, Failure?.RequiredJava,
         javaFailure = Failure?.JavaFailure?.ToString(),
@@ -131,12 +142,13 @@ public sealed class AgentLaunchTracker(ILogger<AgentLaunchTracker> logger)
     }
 
     internal AgentLaunch Complete(AgentLaunch launch, LaunchFailureReport? failure, int? exitCode,
-        JavaRuntimeSelectionException? java = null, string? state = null)
+        JavaRuntimeSelectionException? java = null, string? state = null, GameRuntimeEvidence? evidence = null)
     {
         var result = launch with
         {
             State = state ?? (failure is null ? "exited" : "failed"),
             ExitCode = exitCode ?? failure?.ExitCode,
+            Session = null, FinalEvidence = evidence ?? launch.Evidence,
             Failure = failure is null ? null : AgentFailure.From(failure, java)
         };
         lock (sync)
@@ -152,6 +164,13 @@ public sealed class AgentLaunchTracker(ILogger<AgentLaunchTracker> logger)
 
     internal async Task ObserveAsync(AgentLaunch launch, GameLaunchSession session)
     {
+        lock (sync)
+        {
+            var index = recent.IndexOf(launch);
+            if (index < 0)
+                throw new ToolException("stale_diagnosis");
+            launch = recent[index] = launch with { Session = session };
+        }
         try
         {
             var exit = await session.ExitTask.ConfigureAwait(false);

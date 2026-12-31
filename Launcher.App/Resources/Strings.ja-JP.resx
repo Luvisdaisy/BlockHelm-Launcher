@@ -875,10 +875,20 @@
   <data name="Ai_DisableMod" xml:space="preserve"><value>Mod を無効化</value></data>
   <data name="Ai_RemoveMod" xml:space="preserve"><value>バックアップして Mod を削除</value></data>
   <data name="Ai_AllowRepair" xml:space="preserve"><value>今回の自動修復を許可</value></data>
-  <data name="Ai_CycleHint" xml:space="preserve"><value>上記の変更と起動確認を許可します。最大 {0} 回、このインスタンスの Mod の追加・削除・無効化・更新、依存関係の取得、メモリや Java の設定変更を自動で行います。いつでも停止できます。適用済みの変更は残ります。</value></data>
+  <data name="Ai_CycleHint" xml:space="preserve"><value>上記の変更と起動確認を許可します。最大 {0} 回、このインスタンスの Mod の追加・削除・有効化・無効化・更新、依存関係の取得、メモリや Java の設定変更を自動で行います。いつでも停止できます。適用済みの変更は残ります。</value></data>
   <data name="Ai_RepairVerifying" xml:space="preserve"><value>起動確認中（{0}/{1}）</value></data>
   <data name="Ai_RepairRejected" xml:space="preserve"><value>修復を拒否しました。変更も起動も行っていません。</value></data>
-  <data name="Ai_RepairReady" xml:space="preserve"><value>ゲームの起動を確認しました。</value></data>
+  <data name="Ai_RepairReady" xml:space="preserve"><value>確認中はプロセスが実行されていました。ゲームへの参加は未確認です。</value></data>
+  <data name="Ai_WindowObserved" xml:space="preserve"><value>ゲームのウィンドウを検出しました。ワールドへの参加は未確認です。</value></data>
+  <data name="Ai_WorldLoading" xml:space="preserve"><value>ローカルワールドの読み込みが始まりました。参加は未確認です。</value></data>
+  <data name="Ai_WorldEntered" xml:space="preserve"><value>今回の起動ログでローカルワールドへの参加を確認しました。</value></data>
+  <data name="Ai_WorldExited" xml:space="preserve"><value>ローカルワールドへの参加後、プロセスは正常終了しました。</value></data>
+  <data name="Ai_CleanExit" xml:space="preserve"><value>確認中にプロセスが正常終了しました。ワールドへの参加は未確認です。自動変更を停止しました。</value></data>
+  <data name="Ai_EnableMod" xml:space="preserve"><value>既存の MOD を再度有効化</value></data>
+  <data name="Ai_CloseGame" xml:space="preserve"><value>ゲームの正常終了を要求</value></data>
+  <data name="Ai_CloseGameHint" xml:space="preserve"><value>先に進行状況を保存してください。このチャットで起動したゲームのウィンドウにのみ終了を要求します。強制終了は行いません。</value></data>
+  <data name="Ai_RecycleBackup" xml:space="preserve"><value>修復用バックアップをごみ箱に移動</value></data>
+  <data name="Ai_RecycleBackupHint" xml:space="preserve"><value>表示された .removed バックアップのみを移動します。現在の MOD は保持されます。元に戻す場合は先にごみ箱から復元してください。</value></data>
   <data name="Ai_RepairLimit" xml:space="preserve"><value>{0} 回の修復後も起動を確認できませんでした。手動で確認してください。</value></data>
   <data name="Ai_RepairStopped" xml:space="preserve"><value>自動修復を停止しました。解決は未確認です。</value></data>
   <data name="Ai_RepairLine" xml:space="preserve"><value>{0} 回目 · エラー：{1}。操作：{2}。結果：{3}</value></data>
@@ -4326,4 +4336,14 @@
   <data name="Ai_ModRollback" xml:space="preserve"><value>{2} にはローダー {1} 以上が必要ですが、現在は {0} です。ロールバックしました。「retry」と返信すると候補を再確認し、改めて承認を求めます。</value></data>
   <data name="Ai_RetryRootChanged" xml:space="preserve"><value>ゲームディレクトリが変わりました。確認後、新しく作成を依頼してください。</value></data>
   <data name="Ai_NonReleaseMods" xml:space="preserve"><value>次の Mod は正式版ではありません。承認前にご確認ください。{0}</value></data>
+  <data name="Ai_TaskSummaryTitle" xml:space="preserve"><value>タスクの結果（{0}）</value></data>
+  <data name="Ai_TaskSummaryBuilt" xml:space="preserve"><value>インスタンスを作成し、Mod ファイルを確認しました。</value></data>
+  <data name="Ai_TaskSummaryMemory" xml:space="preserve"><value>メモリ設定を保存しました。</value></data>
+  <data name="Ai_TaskSummaryJava" xml:space="preserve"><value>Java 設定を保存しました。</value></data>
+  <data name="Ai_TaskSummaryRunning" xml:space="preserve"><value>起動時にゲームプロセスの実行を確認しました。その後の状態は未確認です。</value></data>
+  <data name="Ai_TaskSummaryExited" xml:space="preserve"><value>ゲームプロセスが終了しました。</value></data>
+  <data name="Ai_TaskSummaryLaunchFailed" xml:space="preserve"><value>起動に失敗しました。診断情報を確認してください。</value></data>
+  <data name="Ai_TaskSummaryRepaired" xml:space="preserve"><value>修復を実行しました。再起動による検証は未実施です。</value></data>
+  <data name="Ai_TaskSummaryRejected" xml:space="preserve"><value>ユーザーが後続の手順を拒否しました。</value></data>
+  <data name="Ai_TaskSummaryIncomplete" xml:space="preserve"><value>未完了のタスクがあります。実行済みの操作を確認してください。</value></data>
 </root>

@@ -42,11 +42,7 @@ internal sealed class CoordinatedLaunchService(
             var launchStartedAt = Stopwatch.GetTimestamp();
             await RecordLaunchSafelyAsync(instance, launchMinecraftDirectory).ConfigureAwait(false);
             var trackedExitTask = TrackSessionExitAsync(instance, launchMinecraftDirectory, session.ExitTask, launchStartedAt, lease);
-            return new GameLaunchSession(
-                session.InstanceDirectory,
-                session.InstanceName,
-                trackedExitTask,
-                session.Warnings);
+            return session.WithExitTask(trackedExitTask);
         }
         catch { lease.Dispose(); throw; }
     }

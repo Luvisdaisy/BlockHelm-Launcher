@@ -66,7 +66,7 @@ internal sealed class RepairCycle(AgentInstanceContext target, RepairOptions opt
         Problem = evidence.Length == 0 ? outcome : evidence;
         if (failure is not null)
             Diagnosis = failure;
-        if (outcome != "launch_failed" && outcome != "timeout" && outcome != "early_exit")
+        if (outcome != "launch_failed" && outcome != "timeout")
             Terminal = outcome;
         else if (Attempts.Count >= options.MaxRounds)
             Terminal = "limit";
@@ -128,6 +128,7 @@ public sealed class RepairCoordinator(AgentLaunchScope scope, AgentLaunchTracker
         LaunchFailureReport? failure = null;
         string outcome;
         int? exitCode = null;
+        GameRuntimeEvidence? evidence = null;
         try
         {
             // LaunchAsync waits for the launcher readiness signal and cleans up a
@@ -143,11 +144,18 @@ public sealed class RepairCoordinator(AgentLaunchScope scope, AgentLaunchTracker
             {
                 _ = tracker.ObserveAsync(launch, session);
                 ct.ThrowIfCancellationRequested();
-                cycle.Record(change, "ready");
-                logger.LogInformation("AI repair verification succeeded. Launch={Launch}", launch.LaunchId);
-                return ToolResult.Success(new { applied = true, verified = true }, applied.Effect);
+                var observed = tracker.Get(context.ChatId, instance.Name);
+                var milestone = observed.Progress;
+                cycle.Record(change, milestone == "process_only" ? "ready" : milestone);
+                logger.LogInformation("AI repair observation finished. Launch={LaunchId} Milestone={Milestone}",
+                    launch.LaunchId, milestone);
+                return ToolResult.Success(new
+                {
+                    applied = true, verified = milestone == "world_entered", observed = milestone, state = observed.State
+                }, applied.Effect);
             }
             var exit = await session.ExitTask.ConfigureAwait(false);
+            evidence = session.GetRuntimeEvidence();
             failure = exit.FailureReport;
             exitCode = exit.ExitCode;
             outcome = failure is null ? "early_exit" : "launch_failed";
@@ -171,13 +179,16 @@ public sealed class RepairCoordinator(AgentLaunchScope scope, AgentLaunchTracker
             tracker.Complete(launch, null, null, state: "startup_interrupted");
             throw;
         }
-        tracker.Complete(launch, failure, exitCode, state: outcome);
+        var cleanExit = outcome == "early_exit" && exitCode == 0;
+        var completed = tracker.Complete(launch, failure, exitCode, state: cleanExit ? "exited" : outcome, evidence: evidence);
+        if (cleanExit)
+            outcome = completed.Progress == "world_entered" ? "world_exited" : "clean_exit";
         ct.ThrowIfCancellationRequested();
         var updated = AgentInstanceContext.Create(instance, settings, failure);
         cycle.Record(change, outcome, updated);
         return ToolResult.Success(new
         {
-            applied = true, verified = false, outcome, exitCode,
+            applied = true, verified = outcome == "world_exited", outcome, exitCode, observed = completed.Progress,
             report = updated.Diagnosis, logs = AgentPrompt.Limit(updated.Logs, 1800)
         }, applied.Effect);
     }

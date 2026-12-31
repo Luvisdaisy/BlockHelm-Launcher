@@ -37,6 +37,8 @@ public sealed partial class AiChatViewModel(
     public event Action? InstanceCatalogChanged;
     public event Action? SettingsRequested;
 
+    internal AgentEnvironment PageEnvironment { get; set; } = new(Launcher.App.Models.NavigationCatalog.AiPage, null);
+
     [RelayCommand]
     private void OpenSettings() => SettingsRequested?.Invoke();
 
@@ -182,6 +184,8 @@ public sealed partial class AiChatViewModel(
             OpenSettings();
             return;
         }
+
+        settings = settings with { Environment = PageEnvironment };
 
         Error = string.Empty;
         var question = Prompt.Trim();

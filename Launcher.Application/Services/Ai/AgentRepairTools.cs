@@ -11,7 +11,8 @@ using Launcher.Domain.Models.Ai;
 namespace Launcher.Application.Services.Ai;
 
 internal sealed record RepairPlan(ToolPreview Preview, string Fingerprint, string? VersionId = null,
-    IReadOnlyList<GameFileRepairFailure>? Failures = null, ResourceProjectVersion? Mod = null, string? ModId = null);
+    IReadOnlyList<GameFileRepairFailure>? Failures = null, ResourceProjectVersion? Mod = null, string? ModId = null,
+    LocalMod? Enable = null);
 
 // No model-supplied paths, projects, download URLs or Java versions. Every operation
 // is derived from the current launch and checked again under a lease after approval.

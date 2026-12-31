@@ -195,6 +195,11 @@ public sealed class ReadLaunchDiagnosticsTool(AgentLaunchTracker tracker, AgentL
         IProgress<ToolProgress> progress, CancellationToken cancellationToken)
     {
         var launch = tracker.Get(context.ChatId, Field(args, "instanceName"));
+        // A diagnostic read must not replace the evidence for the pending repair
+        // with another launch from the same chat, even for the same instance name.
+        if (context.Tasks.Current == AgentTaskCoordinator.Step.Repair &&
+            launch.LaunchId != context.LaunchState.Launch?.LaunchId)
+            throw new ToolException("stale_diagnosis");
         if (context.LinkedInstance is { } linked)
         {
             var (instance, prefs) = await scope.CurrentAsync(launch.Instance, cancellationToken);

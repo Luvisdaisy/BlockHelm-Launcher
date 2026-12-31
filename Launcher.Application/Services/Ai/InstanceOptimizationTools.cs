@@ -89,13 +89,13 @@ public abstract class InstanceSettingTool(string name, string description, Agent
     private protected abstract Task<(ToolPreview Preview, Func<Action> Apply)> PlanAsync(
         GameInstance instance, LauncherSettings prefs, JsonElement args, InstanceInspection inspected, CancellationToken ct);
 
-    private async Task<(GameInstance Instance, ToolPreview Preview, Func<Action> Apply)> PrepareChangeAsync(
+    private async Task<(GameInstance Instance, LauncherSettings Settings, ToolPreview Preview, Func<Action> Apply)> PrepareChangeAsync(
         JsonElement args, AgentToolContext context, CancellationToken ct)
     {
         var inspected = context.Inspection ?? throw new ToolException("inspect_instance_first");
         var (instance, prefs) = await inspected.CheckAsync(scope, ct);
         var change = await PlanAsync(instance, prefs, args, inspected, ct);
-        return (instance, change.Preview, change.Apply);
+        return (instance, prefs, change.Preview, change.Apply);
     }
 
     public override async Task<ToolPreview?> PrepareAsync(JsonElement args, AgentToolContext context, CancellationToken ct) =>
@@ -106,7 +106,7 @@ public abstract class InstanceSettingTool(string name, string description, Agent
     {
         var approved = context.ConsumeApproval(this);
         using var lease = activity.EnterCleanup(context.Inspection!.Instance.InstanceDirectory);
-        var (instance, preview, apply) = await PrepareChangeAsync(args, context, cancellationToken);
+        var (instance, prefs, preview, apply) = await PrepareChangeAsync(args, context, cancellationToken);
         if (preview != approved)
             throw new ToolException("instance_changed");
         cancellationToken.ThrowIfCancellationRequested();
@@ -124,6 +124,8 @@ public abstract class InstanceSettingTool(string name, string description, Agent
             instance.UpdatedAt = updatedAt;
             throw;
         }
+        if (context.Tasks.Continuing)
+            context.SavedTarget = AgentInstanceContext.Create(instance, prefs);
         return ToolResult.Success(new { instance.Name, setting = Name, saved = preview.Version }, new(instance.Name, []));
     }
 }

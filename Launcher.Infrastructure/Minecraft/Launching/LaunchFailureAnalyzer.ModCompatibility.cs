@@ -46,8 +46,10 @@ private static LaunchFailureAnalysis? AnalyzeJavaVersionMismatch(
         string text)
     {
         var suggestions = ExtractSuggestionLines(text);
-        var details = ParseFabricDetails(text, suggestions)
+        var details = ParseFabricResolutionDetails(text)
+            .Concat(ParseFabricDetails(text, suggestions))
             .Concat(ParseForgeDetails(text))
+            .DistinctBy(d => new { d.Kind, d.ModName, d.ModVersion, d.DependencyId, d.RequiredVersion })
             .ToList();
 
         if (details.Count == 0)
@@ -122,6 +124,32 @@ private static LaunchFailureAnalysis? AnalyzeJavaVersionMismatch(
             DependencyName: primaryDetail?.DependencyName);
 
         return FinalizeAnalysis(analysis, context, details, evidence);
+    }
+
+    // Fabric also emits solver reasons when its human-readable explanation is
+    // absent. Accept only the explicit no-candidate dependency and its matching
+    // hard requirements. Unknown predicate syntax remains unverified.
+    private static IEnumerable<LaunchFailureDetail> ParseFabricResolutionDetails(string text)
+    {
+        if (!text.Contains("HARD_DEP_NO_CANDIDATE", StringComparison.Ordinal))
+            yield break;
+        var matches = Regex.Matches(text,
+            @"\bHARD_DEP(?<missing>_NO_CANDIDATE)?\s+(?<mod>[a-z0-9_-]+)\s+(?<version>[^\s{}]+)\s+" +
+            @"\{depends\s+(?<id>[a-z0-9_-]+)\s+@\s+\[(?<predicate>[^\]\r\n]+)\]\}",
+            RegexOptions.CultureInvariant, RegexTimeout);
+        var missingIds = matches.Where(m => m.Groups["missing"].Success)
+            .Select(m => m.Groups["id"].Value).ToHashSet(StringComparer.Ordinal);
+        foreach (Match match in matches)
+        {
+            var id = match.Groups["id"].Value;
+            if (!missingIds.Contains(id))
+                continue;
+            var predicate = match.Groups["predicate"].Value;
+            yield return new(LaunchFailureDetailKind.MissingDependency,
+                ModName: match.Groups["mod"].Value, ModVersion: match.Groups["version"].Value,
+                DependencyName: id, RequiredVersion: predicate == "*" ? "any version" : predicate,
+                DependencyId: id, OriginalReason: match.Value);
+        }
     }
 
     private static IEnumerable<LaunchFailureDetail> ParseFabricDetails(

@@ -74,7 +74,7 @@ public sealed partial class ToolCardViewModel(ToolExecution tool, Guid messageId
     Func<Guid, ApprovalDecision, bool>? decide) : ObservableObject
 {
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Stage), nameof(Summary), nameof(NeedsApproval), nameof(ApprovalHint), nameof(AllowLabel))]
+    [NotifyPropertyChangedFor(nameof(Title), nameof(Stage), nameof(Summary), nameof(NeedsApproval), nameof(ApprovalHint), nameof(AllowLabel))]
     private ToolExecution execution = tool;
 
     internal bool IsActive => Execution.Stage is not (ToolStage.Completed or ToolStage.Failed
@@ -95,6 +95,9 @@ public sealed partial class ToolCardViewModel(ToolExecution tool, Guid messageId
         "set_instance_java" => Strings.Ai_SetJava,
         "check_mod_updates" => Strings.Ai_CheckUpdates,
         "update_mod" => Strings.Ai_UpdateMod,
+        "close_game" => Strings.Ai_CloseGame,
+        "recycle_repair_backup" => Strings.Ai_RecycleBackup,
+        "add_repair_mod" or "install_missing_mod" when Execution.Preview?.EnableMod == true => Strings.Ai_EnableMod,
         "disable_mod" => Strings.Ai_DisableMod,
         "remove_mod" => Strings.Ai_RemoveMod,
         "add_repair_mod" => Strings.Ai_InstallMod,
@@ -121,6 +124,8 @@ public sealed partial class ToolCardViewModel(ToolExecution tool, Guid messageId
         : Execution.Name switch
     {
         "create_instance" => BuildApprovalHint(),
+        "close_game" => Strings.Ai_CloseGameHint,
+        "recycle_repair_backup" => Strings.Ai_RecycleBackupHint,
         "launch_instance" => Strings.Ai_LaunchHint,
         "update_mod" => Strings.Ai_UpdateHint,
         "set_instance_memory" when Execution.Preview?.SwitchesLaunchMode == true => Strings.Ai_SwitchLaunchMode,

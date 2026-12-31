@@ -149,4 +149,86 @@ public sealed partial class AgentToolTests
             Assert.Throws<InvalidDataException>(() => boundary.Remove(pack, mod));
         }
     }
+
+    [Theory]
+    [InlineData("add_repair_mod")]
+    [InlineData("install_missing_mod")]
+    public async Task MissingDependencyEnablesTheApprovedLocalJarWithoutDownloading(string tool)
+    {
+        var report = MissingClothReport();
+        var pack = LinkPack(report);
+        var directory = Directory.CreateDirectory(Path.Combine(pack.InstanceDirectory, "mods"));
+        var requester = catalog.Mods[0];
+        requester.ModId = "fastquit";
+        requester.Version = "3.1.3";
+        var path = Path.Combine(directory.FullName, "cloth-config-21.11.153-fabric.jar.disabled");
+        await File.WriteAllTextAsync(path, "original");
+        catalog.Mods.Add(new()
+        {
+            ModId = "cloth-config", Name = "Cloth Config", Version = "21.11.153",
+            FileName = Path.GetFileName(path), FullPath = path, IsEnabled = false
+        });
+        if (tool == "add_repair_mod")
+            script.Call(tool, new { slug = "cloth-config" });
+        else
+            script.Call(tool, new { });
+        await RunAsync(_ => ApprovalDecision.Once, repair: new(1, 0, 1));
+        var preview = Assert.Single(Approvals).Tool!.Preview!;
+        Assert.True(preview.EnableMod);
+        Assert.Equal(Path.GetFileName(path), preview.Mod);
+        Assert.False(File.Exists(path));
+        Assert.Equal("original", await File.ReadAllTextAsync(path[..^".disabled".Length]));
+        Assert.Empty(catalog.Installed);
+        Assert.Equal(1, host.Started);
+    }
+
+    [Theory]
+    [InlineData("duplicate")]
+    [InlineData("version")]
+    [InlineData("changed")]
+    [InlineData("remove")]
+    public async Task DisabledDependencyCannotBeOverwrittenOrRemovedAsAWorkaround(string scenario)
+    {
+        var pack = LinkPack(MissingClothReport());
+        var directory = Directory.CreateDirectory(Path.Combine(pack.InstanceDirectory, "mods"));
+        catalog.Mods[0].ModId = "fastquit";
+        catalog.Mods[0].Version = "3.1.3";
+        var path = Path.Combine(directory.FullName, "cloth-config.jar.disabled");
+        await File.WriteAllTextAsync(path, "original");
+        var mod = new LocalMod
+        {
+            ModId = "cloth-config", Version = scenario == "version" ? "1.0.0" : "21.11.153",
+            FileName = Path.GetFileName(path), FullPath = path, IsEnabled = false
+        };
+        catalog.Mods.Add(mod);
+        if (scenario == "duplicate")
+            catalog.Mods.Add(new() { ModId = "cloth-config", FileName = "other.jar", IsEnabled = true });
+        if (scenario == "remove")
+            script.Call("remove_mod", new { fileName = mod.FileName });
+        else
+            script.Call("add_repair_mod", new { slug = "cloth-config" });
+        await RunAsync(_ =>
+        {
+            if (scenario == "changed")
+                File.WriteAllText(path, "changed");
+            return ApprovalDecision.Once;
+        }, repair: new(1, 0, 1));
+        Assert.NotNull(Results.Last().ErrorCode);
+        Assert.True(File.Exists(path));
+        Assert.False(File.Exists(path + ".removed"));
+        Assert.Empty(catalog.Installed);
+        Assert.Equal(0, host.Started);
+    }
+
+    private static LaunchFailureReport MissingClothReport() =>
+        new(LaunchFailureKind.StartupAbnormalExit, "Pack", "Pack", 1, null, null,
+            new(LaunchFailureCategory.ModDependencyMissing, "", "", "")
+            {
+                Details = [
+                    new(LaunchFailureDetailKind.MissingDependency, ModName: "fastquit", ModVersion: "3.1.3",
+                        DependencyName: "cloth-config", DependencyId: "cloth-config", RequiredVersion: "any version"),
+                    new(LaunchFailureDetailKind.MissingDependency, ModName: "fastquit", ModVersion: "3.1.3",
+                        DependencyName: "cloth-config", DependencyId: "cloth-config", RequiredVersion: ">=16.0.0")
+                ]
+            });
 }

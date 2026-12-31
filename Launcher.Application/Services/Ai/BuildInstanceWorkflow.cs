@@ -10,12 +10,14 @@ using Microsoft.Extensions.Logging;
 
 namespace Launcher.Application.Services.Ai;
 
+internal sealed record VerifiedBuild(AgentInstanceContext Target, ChatPart Report);
+
 // The live creation grant is the only entry point. Reuse the tool executor for its
 // preflight, audit, progress, partial effects and rollback, without another model call.
 public sealed class BuildInstanceWorkflow(AgentToolExecutor executor, IAgentToolRegistry registry,
     ILogger<BuildInstanceWorkflow> logger)
 {
-    internal async Task<ChatPart> CompleteAsync(ChatSession session, AgentToolContext context,
+    internal async Task<VerifiedBuild> CompleteAsync(ChatSession session, AgentToolContext context,
         Func<ChatMessage, Task<ChatSession>> append, Action<AgentEvent> publish, CancellationToken ct)
     {
         var build = context.Build;
@@ -32,7 +34,7 @@ public sealed class BuildInstanceWorkflow(AgentToolExecutor executor, IAgentTool
                 .ConfigureAwait(false);
 
         await RunStepAsync("get_instance_mods", new { instanceName = plan.InstanceName }).ConfigureAwait(false);
-        if (!build.Verified)
+        if (!build.Verified || build.VerifiedTarget is not { } target)
             throw new ChatException(ChatError.Unverified);
 
         // Verification and its audit and history entries are durable. Failure to
@@ -40,9 +42,9 @@ public sealed class BuildInstanceWorkflow(AgentToolExecutor executor, IAgentTool
         build.Rollback = null;
         logger.LogInformation("AI build verified. ChatId={ChatId} PlanId={PlanId} Files={Count}",
             session.Id, plan.PlanId, build.ExpectedFiles.Count);
-        return new(ChatPartKind.Verification, ChatPartState.Done,
+        return new(target, new(ChatPartKind.Verification, ChatPartState.Done,
             string.Join(Environment.NewLine, [plan.InstanceName, build.Target!.PlanLine,
-                .. plan.Mods.Select(mod => approved.Choices[mod.VersionId].Label), .. build.ExpectedFiles.Order()]));
+                .. plan.Mods.Select(mod => approved.Choices[mod.VersionId].Label), .. build.ExpectedFiles.Order()])));
 
         async Task RunStepAsync(string name, object arguments)
         {

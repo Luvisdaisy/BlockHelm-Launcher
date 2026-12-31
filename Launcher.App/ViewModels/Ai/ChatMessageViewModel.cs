@@ -191,6 +191,30 @@ public sealed partial class ChatPartViewModel(ToolGroupViewModel? toolGroup = nu
 
     private static string BuildStatusText(string text)
     {
+        var summary = text.Split('\n', StringSplitOptions.TrimEntries);
+        if (summary[0] == "task_summary")
+        {
+            var results = summary.Skip(2).Select(code => code switch
+            {
+                "built" => Strings.Ai_TaskSummaryBuilt,
+                "memory" => Strings.Ai_TaskSummaryMemory,
+                "java" => Strings.Ai_TaskSummaryJava,
+                "running" => Strings.Ai_TaskSummaryRunning,
+                "window_visible" => Strings.Ai_WindowObserved,
+                "world_loading" => Strings.Ai_WorldLoading,
+                "world_entered" => Strings.Ai_WorldEntered,
+                "exited" => Strings.Ai_TaskSummaryExited,
+                "launch_failed" => Strings.Ai_TaskSummaryLaunchFailed,
+                "repaired" => Strings.Ai_TaskSummaryRepaired,
+                "rejected" => Strings.Ai_TaskSummaryRejected,
+                "incomplete" => Strings.Ai_TaskSummaryIncomplete,
+                _ => null
+            }).Where(result => result is not null).ToList();
+            if (summary.Length > 1 && !string.IsNullOrWhiteSpace(summary[1]))
+                results.Insert(0, string.Format(Strings.Ai_TaskSummaryTitle, summary[1]));
+            return results.Count == 0 ? Strings.Ai_BuildUnverifiedAdvice : string.Join(Environment.NewLine, results);
+        }
+
         var lines = text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         var message = lines.FirstOrDefault() switch
         {

@@ -19,17 +19,25 @@ internal static class AgentToolAvailability
         // A retry must be based on the new observation, never on a queued write.
         if (context.RepairState.Cycle is not null && calls.Count > 1)
             offered = offered.Where(t => !registry.Tools[t.Name].RequiresApproval).ToArray();
-        if (calls.Any(p => p.Tool?.Name == "analyze_error_text"))
+        if (context.RepairState.Cycle is null && calls.Any(p => p.Tool?.Name == "analyze_error_text"))
             offered = offered.Where(t => t.Name == "analyze_error_text").ToArray();
         return offered;
     }
 
     internal static IReadOnlyList<AgentToolDefinition> Select(AgentToolContext context, IReadOnlyList<AgentToolDefinition> tools)
     {
+        var available = SelectCore(context, tools);
+        return context.Tasks.Restrict(available);
+    }
+
+    private static IReadOnlyList<AgentToolDefinition> SelectCore(AgentToolContext context, IReadOnlyList<AgentToolDefinition> tools)
+    {
         if (context.ToolsDisabled)
             return [];
         if (context.RepairState.Cycle is { } cycle)
             return tools.Where(t => cycle.Permits(t.Name, context)).ToArray();
+        if (context.Maintenance.Requested)
+            return tools.Where(t => context.Maintenance.Permits(t.Name, context)).ToArray();
         if (context.Build.Created is not null)
         {
             var next = context.Build.Installed.Count < context.Build.Plan.Count ? "install_mod" : "get_instance_mods";
@@ -50,7 +58,7 @@ internal static class AgentToolAvailability
             return tools.Where(t => t.Name == "launch_instance" ||
                 t.Name == "authorize_launch_option" && intent.Configured != intent.Approved).ToArray();
         if (context.LaunchState.Launch is { } launch)
-            return tools.Where(t => t.Name == "read_launch_diagnostics" || launch.State == "failed" && t.Name == launch.Failure?.Repair).ToArray();
+            return tools.Where(t => t.Name is "read_launch_diagnostics" or "list_instances" || launch.State == "failed" && t.Name == launch.Failure?.Repair).ToArray();
         if (context.Inspection is not null)
             return tools.Where(t => t.Name is "set_instance_memory" or "set_instance_java" or "check_mod_updates"
                 or "inspect_launch" or "get_instance_mods" || t.Name == "update_mod" && context.Updates.Count != 0).ToArray();
@@ -64,10 +72,10 @@ internal static class AgentToolAvailability
         {
             if (context.Build.RecoverySteps >= AgentBuildState.MaxRecoverySteps)
                 return [];
-            // Only an unfinished search can advance by repeating resolution with the same pins.
+            // Retry a partial search or replace an incompatible, unpinned loader.
             var unfinished = context.Build.PendingIssue!.StartsWith("api_search_pending\n", StringComparison.Ordinal);
             return tools.Where(t => t.Name == "get_loader_versions" ||
-                unfinished && t.Name == "resolve_target_versions").ToArray();
+                (unfinished || context.Build.CanReselectLoader) && t.Name == "resolve_target_versions").ToArray();
         }
         return tools.Where(t => t.Name switch
         {

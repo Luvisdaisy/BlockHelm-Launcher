@@ -31,7 +31,7 @@
    - **2.5 审批前规划可靠性**。针对两次本地模型实测，补齐版本精确查询、用户约束、有限纠错和宿主状态提示。交接详情见下文。
    - **2.6 兼容版本搜索与冲突恢复**。支持分批续查、明确同意后变更 Loader、受限只读恢复和冲突解释。真机复测发现的问题见 2.7。
    - **2.7 关联、审批清单与回滚重试**。已完成实现和历史会话回放，待原模型真机验收。
-3. **组合任务**。引入任务协调、领域 Skill、动态发现与当前页面上下文。以创建、优化、启动、失败后按需修复的连续请求验收，验证权限不跨任务。
+3. **组合任务**。已接入同一实例的任务协调、领域 Skill、动态发现和页面上下文。已核对两次 DeepSeek 真机记录，补修任务延续、运行诊断、原地启用、正常关窗和修复备份清理。待补修后真机复测。
 4. **扩充领域能力**。优先批量模组管理、整合包、备份恢复，再覆盖资源包、光影、存档、设置和性能。优先复用普通 UI 调用的业务服务。
 5. **长期能力**。任务恢复、用户偏好、知识检索、多模态及可选外部扩展。以真实场景对照评测决定是否引入向量索引或只读专家。
 
@@ -109,7 +109,65 @@
 
 **下一步为第三阶段**。将工作流报告转为可组合的子任务结果，引入任务协调和按需加载的领域指令。先验证创建、优化、启动三个任务可依次执行，创建授权不能沿用到优化、启动或修复。保留只创建时无需模型再次在线的路径。
 
+## 第 2.7 阶段补修 · DeepSeek 多轮对话
+
+两份本地 `deepseek-flash` 会话首轮均完成工具调用，后续三次请求在宿主补查模组推荐后收到 HTTP 400。服务端要求回传 `reasoning_content`。原来的解码器只发出思考状态，宿主主动查询和压缩后的历史摘要也没有对应的推理字段。
+
+- 按 [DeepSeek 思考模式协议](https://api-docs.deepseek.com/zh-cn/guides/thinking_mode/)，流式和非流式响应均收集完整字段。每次用户发送消息时创建独立的临时状态，按助手消息 ID 回传本轮推理。推理正文不进入 UI、日志、审计和 JSONL，也不跨模型或用户轮次缓存。
+- DeepSeek 携带工具时，历史摘要、旧会话和宿主生成的助手消息没有可还原的推理，使用空字符串。仅当服务端明确以 HTTP 400 要求回传该字段时，关闭本次请求的思考模式重试一次。重试保留原有工具及结果，不重新执行工具或审批。
+- [回归测试](../../Launcher.Tests/Infrastructure/Ai/DeepSeekConversationTests.cs) 使用模拟 HTTP 响应。旧版失败会话原地续聊仍待实测。
+
+### 2026-12-31 DeepSeek 真机复核
+
+只读核对一份新建的 `deepseek-flash` 会话、审计、启动器日志、实例目录和游戏日志。6 轮均正常结束，最后一轮由宿主只读检查。未见 HTTP 400 或关闭思考模式重试。前 3 轮仅规划，首次创建被拒绝后没有写入。重新审批时实例改名为 Potato-PC-V2，只移除小地图，其余 10 项版本 ID 未变。宿主按批准方案安装并核验，10 个正式版模组与 Fabric API 共 11 个 JAR，目录文件名与清单一致，未发现重复或额外文件。
+
+会话结束后游戏单独启动，日志确认 Minecraft 1.20.1、Fabric Loader 0.16.0，实例使用 Fabric API 0.92.3+1.20.1。窗口可见，退出码 0。另有账号认证 401 和 Realms 授权失败，未验证联机、进入世界或性能。此次没有通过 Agent 连续发起启动。
+
+**待改进**。首轮在解析 Fabric 目标后仍称无模组检索工具，后续又将目录和 Loader 下限检查表述为无需启动测试。第三阶段应让模型依据本次实际开放的工具和宿主验证结果回答，区分目录匹配、文件核验、启动就绪和联机状态。
+
+**阶段判断**。可开始第三阶段的子任务结果和授权隔离。原本地 Qwen 模型暂缓，保留 V4 回滚重试、固定 Loader 下的 JEI 冲突、手动关联与取消关联等未覆盖场景。此次成功路径也未实测审批后断网。
+
+## 第三阶段交接 · 同一实例的组合任务
+
+### 本轮实现
+
+- [任务协调器](../../Launcher.Application/Services/Ai/AgentTaskCoordinator.cs) 从本轮用户请求识别组合目标，按创建、内存、Java、启动、条件修复的顺序执行所需步骤。直接提问、单项任务和崩溃对话框原有修复流程沿用原路径。历史消息和页面候选不产生后续操作授权。
+- [构建工作流](../../Launcher.Application/Services/Ai/BuildInstanceWorkflow.cs) 返回核验报告和目标快照。[执行循环](../../Launcher.Application/Services/Ai/AgentLoop.cs) 先保存核验报告，再交给模型规划下一步。只创建仍由宿主离线完成。设置保存后再次检查实例，前一任务的批准、Java 候选 ID、启动选项和回滚句柄不传给下一任务。后续中断保留已核验实例和已保存设置。
+- [领域指令](../../Launcher.Application/Services/Ai/AgentSkills.cs) 根据每次实际提供的工具生成，包含领域、能力、风险和查询路径。[可用性策略](../../Launcher.Application/Services/Ai/AgentToolAvailability.cs) 先执行原有状态检查，再按任务缩小工具范围。执行器保留原批次和实时状态双重校验，首版沿用 27 个工具及其调用参数。
+- [页面快照](../../Launcher.App/Services/AgentPageEnvironment.cs) 记录进入 AI 前的页面。首页或实例详情页可提供经过筛选的候选名称，已有明确目标时不再发送该提示。页面提示不改变 UI 关联，不替代工具查验。
+- 后续任务只收到文字时，每步最多额外提示模型一次。最终结果由宿主根据实际操作生成，沿用 `BuildStatus` 消息和多语言资源，历史会话可回放。收紧“全部兼容”和“无需启动验证”类表述。
+- [组合回归](../../Launcher.Tests/Infrastructure/Ai/AgentToolTests.Composition.cs) 覆盖审批隔离、拒绝后停止、同批越权、实例替换、断网、未执行却宣称完成、修复批准和拒绝。读取诊断不能用同一会话的其他启动记录替换本次故障。
+
+## 第三阶段补修 · DeepSeek 真机记录与运行维护
+
+### 2026-12-31 两次真机记录
+
+对照 [第三阶段验收目标](plan.md#第三阶段实现跨领域任务组合)，交叉检查会话、工具审计、启动器日志和实例日志。以下结果来自补修前的版本。
+
+- 会话 `3d65b39a…` 使用计划中的组合指令。模型先沿用旧实例的 Loader 0.16.0，遇到 Fabric API 下限冲突。用户连续确认方案后才发起创建，随后又单独要求调整内存和启动。最终 `Potato-PC-V3-Light` 使用 Minecraft 1.20.1、Fabric 0.20.1、7 个所选模组及 Fabric API。文件核验完成，设置和启动分别获批。17:14:38 出现可见窗口，17:17:15 正常退出，用户确认进入游戏。端到端功能可用，一句指令稳定完成仍待验证。
+- 会话 `49ca292a…` 从崩溃页进入。Fabric 明确报告 FastQuit、More Culling、Paginated Advancements 缺少 `cloth-config`，其中下限为 16.0.0。原文件 21.11.153 已禁用，旧工具却返回 `dependency_already_present`。随后移除原件导致一次同因失败，再下载 21.11.169，留下 `.jar.disabled.removed`。17:22:28 验证期间退出码为 0，宿主仍记为 `early_exit`。用户复查启动后，17:29:22 实例日志有本地登录和加入记录，随后有保存记录，17:30:32 进程正常退出。原工具只返回 `running`，没有执行关窗或清理。
+
+### 补修内容
+
+- [任务目标](../../Launcher.Application/Services/Ai/BuildRequest.cs) 仅在尚未完成创建且用户明确续办时延续。“按照方案1开始执行”“按你的建议走”“继续，开始构建”可以接回原组合目标。拒绝、取消、完成核验、回滚和切换话题会截断延续。未固定 Loader 时允许在原重试预算内重选，固定版本仍需明确同意。每次写入重新走原审批流程。
+- [依赖诊断](../../Launcher.Infrastructure/Minecraft/Launching/LaunchFailureAnalyzer.ModCompatibility.cs) 提取 Fabric 的 `HARD_DEP_NO_CANDIDATE` 和同一 ID 的硬依赖条件。[模组修复](../../Launcher.Application/Services/Ai/RepairModTools.cs) 核对唯一禁用文件的模组 ID、版本、请求方、指纹和路径，复用启动器启用操作，去掉 `.disabled` 后复查。审批卡显示启用原件。禁止绕过检查移除必需依赖。崩溃入口仍由原修复流程启动验证。
+- [运行证据](../../Launcher.Infrastructure/Minecraft/Launching/GameRuntimeLogEvidence.cs) 仅观察本次进程的输出，区分仅进程、游戏窗口、加载本地世界和曾进入本地世界。进入证据要求集成服务器启动、本地连接登录及同名加入消息。支持纯文本、分行 Log4j、中文及已知编码错读。AI 接收状态枚举，不接收玩家名、坐标或原始成功日志。验证期间正常退出会停止自动修改。窗口不能证明进入主菜单，曾加入也不能证明仍在世界、联机可用或长期稳定。
+- [维护工具](../../Launcher.Application/Services/Ai/AgentMaintenanceTools.cs) 在原 27 个工具之外新增两个独立审批操作。仅当前请求明确要求时开放。`close_game` 须先读取本会话启动，审批后重新核对目标，仅请求该游戏窗口正常退出。最多等 10 秒，未确认退出则停止，不强杀，不用 PID 查找其他进程。启动器重启后无法接管旧进程。
+- `recycle_repair_backup` 仅针对 [审计及会话可交叉核实的备份](../../Launcher.Infrastructure/Ai/RepairBackupCleanupService.cs)。宿主选择同实例、同会话、已批准且成功移除的单个文件，审批后复核时间、路径、指纹和实例活动状态，移至系统回收站。不会批量扫描删除或永久删除。旧审计没有移除时的哈希和实例根目录，依靠当前现场、创建时间、记录和新的明确审批复核，不能追溯证明原始内容。关窗与清理各一次审批，关窗被拒绝或仍在等待退出时不继续清理。
+
+### 验收边界与下一步
+
+本次用真实故障日志离线识别了三个依赖请求和版本下限，并只读核对了三个请求方与原备份的 `fabric.mod.json`，21.11.153 满足上述约束。用本地游戏日志回放确认了进入世界的证据，旧审计和会话能交叉匹配原文件。Windows 回收站使用专建临时文件实测。没有对用户整合包执行启用、回收或关窗。自动化用例见 [组合及维护](../../Launcher.Tests/Infrastructure/Ai/AgentToolTests.Maintenance.cs)、[修复](../../Launcher.Tests/Infrastructure/Ai/AgentToolTests.Repair.cs)、[运行证据](../../Launcher.Tests/Infrastructure/Minecraft/GameRuntimeEvidenceTests.cs) 和 [回收边界](../../Launcher.Tests/Infrastructure/Ai/RepairBackupCleanupTests.cs)。
+
+下次优先用 DeepSeek 复测完整组合指令和拒绝后停止，再用测试副本禁用单个依赖，核对原地启用、无重下或新备份、实际进入世界、读取诊断、正常关窗与独立清理审批。继续保留断网、用户停止和历史回放场景。尚未支持任意多实例、自由排序或通用跨会话任务恢复。组合路径中启动失败后的修复仍单独审批且不自动再次启动。本地 Qwen 验收继续暂缓，第四阶段暂未开始。
+
 ## 验证
+
+第三阶段真机补修后，独立输出目录 `bin/AiPhase3/net8.0-windows/` 运行全量测试通过 2252 项。默认 Debug 重新构建后，使用 `dotnet test Launcher.sln --no-build --no-restore -m:1 --filter "FullyQualifiedName~.Ai."` 通过 331 项。两组均为 0 失败、0 跳过。两次构建均为 0 错误，保留缺少 CurseForge、MCRES 和 Microsoft 登录配置的 3 项既有警告。已检查文档链接与空白。补修后尚未用真实 DeepSeek、WPF 界面和游戏进程重跑整条路径。
+
+第三阶段首版使用 `dotnet build Launcher.sln --no-restore -m:1 -p:OutputPath=bin/AiPhase3/net8.0-windows/` 构建，使用同一输出目录运行 `dotnet test Launcher.sln --no-build --no-restore -m:1 -p:OutputPath=bin/AiPhase3/net8.0-windows/`。全量通过 2227 项，使用 `--filter "FullyQualifiedName~.Ai."` 通过 312 项，均为 0 失败、0 跳过。默认 Debug 也已重新构建。两次构建均为 0 错误，3 项既有警告涉及缺少 CurseForge、MCRES 和 Microsoft 登录配置。已检查资源契约、任务结论回放及文档链接。本轮使用脚本模型与模拟启动服务，未操作 WPF 界面、连接真实模型或实际启动游戏。
+
+DeepSeek 补修使用独立输出目录 `bin/AiDeepSeek/net8.0-windows/`，默认 Debug 文件由正在运行的启动器占用。本机构建成功，缺少三项本地服务配置。全量测试 2202 项通过，0 失败、0 跳过，其中新增 DeepSeek 回归 5 项。沙箱内 AI 测试曾出现文件移动错误，本机复跑 `FullyQualifiedName~.Ai.` 通过 287 项。自动化测试未调用真实 DeepSeek 服务，后续真机复核见上文。
 
 从仓库根目录运行以下命令。调研时筛选测试通过 143 项，未验证真实模型表现和大型整合包。
 

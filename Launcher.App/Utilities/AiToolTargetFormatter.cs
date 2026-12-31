@@ -31,6 +31,10 @@ internal static class AiToolTargetFormatter
             return string.Join(Environment.NewLine, summary, selected,
                 string.Format(Strings.Ai_PlanReference, plan.PlanId.ToString("N")[..8], plan.Hash[..Math.Min(12, plan.Hash.Length)]));
         }
+        if (execution.Name == "close_game")
+            return $"{preview.InstanceName} · {preview.Version}";
+        if (execution.Name == "recycle_repair_backup" || preview.EnableMod)
+            return $"{preview.InstanceName} · {preview.Mod}";
         if (preview.PreviousValue is { } previous)
         {
             string Setting(string? value) => (execution.Name, value) switch

@@ -30,7 +30,8 @@ public enum AgentToolCapability
     Authorize = 1 << 5,
     Launch = 1 << 6,
     Diagnose = 1 << 7,
-    Repair = 1 << 8
+    Repair = 1 << 8,
+    Close = 1 << 9
 }
 
 // Describes potential effects. Approval and execution policies remain separate.
@@ -91,6 +92,8 @@ public static class AgentToolMetadataCatalog
             "authorize_launch_option");
         Add(AgentToolDomain.Launch, AgentToolCapability.Launch, AgentToolRisk.ProcessExecution,
             "launch_instance");
+        Add(AgentToolDomain.Launch, AgentToolCapability.Close, AgentToolRisk.ProcessExecution, "close_game");
+        Add(AgentToolDomain.Mods, AgentToolCapability.Modify, AgentToolRisk.ManagedWrite, "recycle_repair_backup");
         Add(AgentToolDomain.Diagnostics, AgentToolCapability.Diagnose, AgentToolRisk.ReadOnly,
             "analyze_error_text", "read_launch_diagnostics");
         Add(AgentToolDomain.Optimization, AgentToolCapability.Inspect, AgentToolRisk.ReadOnly,

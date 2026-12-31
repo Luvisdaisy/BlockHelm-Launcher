@@ -405,11 +405,13 @@ public sealed class InstanceModsTool(IGameInstanceService instances, ISettingsSe
         }
         if (context.Build.Created is not null)
         {
-            context.Build.RequireGrant(await settings.LoadAsync(cancellationToken));
+            var prefs = await settings.LoadAsync(cancellationToken);
+            context.Build.RequireGrant(prefs);
             var enabled = installed.Where(m => m.IsEnabled).Select(m => m.FileName).ToHashSet(StringComparer.OrdinalIgnoreCase);
             if (!context.Build.Installed.SetEquals(context.Build.Plan.Keys) || !context.Build.ExpectedFiles.IsSubsetOf(enabled))
                 throw new ToolException("verification_failed");
             context.Build.Verified = true;
+            context.Build.VerifiedTarget = AgentInstanceContext.Create(instance, prefs);
         }
         return ToolResult.Success(new
         {

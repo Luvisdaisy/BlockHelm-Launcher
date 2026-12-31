@@ -17,7 +17,7 @@ public sealed class RepairReportFormatter : IRepairReportFormatter
             return Strings.Ai_RepairRejected;
         var heading = outcome switch
         {
-            "ready" => Strings.Ai_RepairReady,
+            "ready" or "window_visible" or "world_loading" or "world_entered" or "world_exited" or "clean_exit" => Describe(outcome),
             "limit" => string.Format(Strings.Ai_RepairLimit, attempts.Count),
             _ => Strings.Ai_RepairStopped
         };
@@ -31,7 +31,7 @@ public sealed class RepairReportFormatter : IRepairReportFormatter
             lines.Add(string.Format(Strings.Ai_RepairLine, attempt.Change.RepairRound, Describe(attempt.Problem),
                 card.Summary, result));
         }
-        if (outcome != "ready")
+        if (outcome is not ("ready" or "window_visible" or "world_loading" or "world_entered" or "world_exited" or "clean_exit"))
             lines.Add(Strings.Ai_RepairAdvice);
         return string.Join(Environment.NewLine + Environment.NewLine, lines);
     }
@@ -39,6 +39,11 @@ public sealed class RepairReportFormatter : IRepairReportFormatter
     private static string Describe(string value) => value switch
     {
         "ready" => Strings.Ai_RepairReady,
+        "window_visible" => Strings.Ai_WindowObserved,
+        "world_loading" => Strings.Ai_WorldLoading,
+        "world_entered" => Strings.Ai_WorldEntered,
+        "world_exited" => Strings.Ai_WorldExited,
+        "clean_exit" => Strings.Ai_CleanExit,
         "timeout" => Strings.Ai_RepairTimedOut,
         "early_exit" => Strings.Ai_RepairExited,
         "launch_failed" => Strings.Ai_RepairFailed,

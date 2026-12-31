@@ -19,20 +19,38 @@
 
 namespace Launcher.Application.Services;
 
+public sealed record GameRuntimeEvidence(
+    bool WindowVisible = false,
+    bool LocalWorldLoadingObserved = false,
+    bool LocalWorldEnteredObserved = false);
+
+public enum GameCloseRequestResult
+{
+    AlreadyExited,
+    Requested,
+    Failed
+}
+
 public sealed class GameLaunchSession
 {
     private int exitHandled;
+    private readonly Func<GameRuntimeEvidence>? runtimeEvidence;
+    private readonly Func<GameCloseRequestResult>? closeRequest;
 
     public GameLaunchSession(
         string instanceDirectory,
         string instanceName,
         Task<LaunchExitResult> exitTask,
-        IReadOnlyList<LaunchWarningKind>? warnings = null)
+        IReadOnlyList<LaunchWarningKind>? warnings = null,
+        Func<GameRuntimeEvidence>? runtimeEvidence = null,
+        Func<GameCloseRequestResult>? closeRequest = null)
     {
         InstanceDirectory = instanceDirectory;
         InstanceName = instanceName;
         ExitTask = exitTask;
         Warnings = warnings ?? [];
+        this.runtimeEvidence = runtimeEvidence;
+        this.closeRequest = closeRequest;
     }
 
     public string InstanceDirectory { get; }
@@ -42,6 +60,14 @@ public sealed class GameLaunchSession
     public Task<LaunchExitResult> ExitTask { get; }
 
     public IReadOnlyList<LaunchWarningKind> Warnings { get; }
+
+    public GameRuntimeEvidence GetRuntimeEvidence() => runtimeEvidence?.Invoke() ?? new();
+
+    public GameCloseRequestResult RequestClose() => closeRequest?.Invoke() ??
+        (ExitTask.IsCompletedSuccessfully ? GameCloseRequestResult.AlreadyExited : GameCloseRequestResult.Failed);
+
+    public GameLaunchSession WithExitTask(Task<LaunchExitResult> exitTask, IReadOnlyList<LaunchWarningKind>? warnings = null) =>
+        new(InstanceDirectory, InstanceName, exitTask, warnings ?? Warnings, runtimeEvidence, closeRequest);
 
     public bool TryMarkExitHandled()
     {
