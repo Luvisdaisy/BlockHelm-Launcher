@@ -4317,4 +4317,13 @@
   <data name="Status_RenameInstanceBlockedByExport" xml:space="preserve"><value>このインスタンスは現在 Modパックとしてエクスポート中です。完了またはキャンセルしてから名前を変更してください。</value></data>
   <data name="GameSettings_ExportBundleAllLocallyLabel" xml:space="preserve"><value>すべてローカルに同梱</value></data>
   <data name="GameSettings_ExportBundleAllLocallyHint" xml:space="preserve"><value>オンライン照合をスキップし、選択したすべてのファイルを直接アーカイブに含めます。</value></data>
+  <data name="Ai_LinkAction" xml:space="preserve"><value>関連付け</value></data>
+  <data name="Ai_ProposalOmissions" xml:space="preserve"><value>以前の提案のうち、今回の承認対象に含まれない項目があります。{0}</value></data>
+  <data name="Ai_UnknownRequirements" xml:space="preserve"><value>次の Mod のローダー要件を確認できませんでした。インストール後に再確認します。{0}</value></data>
+  <data name="Ai_ModsUnverified" xml:space="preserve"><value>基本バージョンが一致しても、すべての Mod の互換性は保証されません。ファイル、依存関係、起動を確認してください。</value></data>
+  <data name="Ai_ModIncompatible" xml:space="preserve"><value>{2} にはローダー {1} 以上が必要です。現在は {0} です。未インストールです。互換バージョンを選ぶか、計画を修正してください。</value></data>
+  <data name="Ai_ModUnverified" xml:space="preserve"><value>{0} のバージョン要件を確認できませんでした。再試行するか別の候補を選択してください。</value></data>
+  <data name="Ai_ModRollback" xml:space="preserve"><value>{2} にはローダー {1} 以上が必要ですが、現在は {0} です。ロールバックしました。「retry」と返信すると候補を再確認し、改めて承認を求めます。</value></data>
+  <data name="Ai_RetryRootChanged" xml:space="preserve"><value>ゲームディレクトリが変わりました。確認後、新しく作成を依頼してください。</value></data>
+  <data name="Ai_NonReleaseMods" xml:space="preserve"><value>次の Mod は正式版ではありません。承認前にご確認ください。{0}</value></data>
 </root>

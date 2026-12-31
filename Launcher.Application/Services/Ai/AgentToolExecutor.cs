@@ -37,6 +37,7 @@ public sealed class AgentToolExecutor(IAgentToolRegistry registry, IAgentAuditLo
         var started = DateTimeOffset.UtcNow;
         ToolResult result;
         ChatPart? rollback = null;
+        BuildVersionConflict? modConflict = null;
         var auditFailed = false;
         var progressLock = new object();
         var finished = false;
@@ -50,6 +51,8 @@ public sealed class AgentToolExecutor(IAgentToolRegistry registry, IAgentAuditLo
                 parts.Add(new(ChatPartKind.Approval, ChatPartState.Done, "", Approval: decision));
             if (rollback is not null)
                 parts.Add(rollback);
+            if (rollback?.Error == ChatError.RolledBack && modConflict is not null)
+                parts.Add(new(ChatPartKind.BuildStatus, ChatPartState.Done, modConflict.RollbackStatus));
             return message with { Parts = parts };
         }
 
@@ -192,6 +195,9 @@ public sealed class AgentToolExecutor(IAgentToolRegistry registry, IAgentAuditLo
         catch (Exception ex)
         {
             var failure = ex as ToolException;
+            if (!ct.IsCancellationRequested && request.Name == "get_instance_mods" && context.Build.Created is not null)
+                modConflict = BuildVersionConflict.FromModFailure(failure?.Code, failure?.Detail,
+                    context.Build.Approved?.Snapshot.LoaderVersion);
             auditFailed = ex is ChatException { Error: ChatError.Audit };
             if (ct.IsCancellationRequested && decision == ApprovalDecision.Blocked)
                 decision = ApprovalDecision.Cancelled;
@@ -208,8 +214,10 @@ public sealed class AgentToolExecutor(IAgentToolRegistry registry, IAgentAuditLo
                 _ => "tool_failed"
             });
             if (!ct.IsCancellationRequested && failure?.Detail is { } detail && result.ErrorCode is not null)
-                result = ToolResult.FailureWithDetails(result.ErrorCode, detail);
-            var detailLog = failure?.Detail is { } logged
+                result = failure?.Code == "loader_incompatible"
+                    ? ToolResult.FailureWithDetails(result.ErrorCode, new { conflict = modConflict })
+                    : ToolResult.FailureWithDetails(result.ErrorCode, detail);
+            var detailLog = failure?.Code != "loader_incompatible" && failure?.Detail is { } logged
                 ? AgentPrompt.Limit(SensitiveLogText.Redact(JsonSerializer.Serialize(logged, AgentPrompt.Json)), 512)
                 : null;
             logger.LogWarning("AI tool failed. Message={MessageId} Code={Code} FailureDetail={FailureDetail} Details={Details}",
@@ -283,6 +291,7 @@ public sealed class AgentToolExecutor(IAgentToolRegistry registry, IAgentAuditLo
                 {
                     error = result.ErrorCode, instance = context.Build.Created!.Name,
                     rollback = context.Build.RollbackStatus, reason = context.Build.RollbackReason,
+                    loaderConflict = rollback.Error == ChatError.RolledBack ? modConflict : null,
                     instanceRemoved = rollback.Error == ChatError.RolledBack,
                     manualActionRequired = rollback.Error == ChatError.RollbackFailed
                 }, AgentPrompt.Json) };

@@ -120,7 +120,7 @@ public sealed partial class ToolCardViewModel(ToolExecution tool, Guid messageId
             (Execution.Preview?.SwitchesLaunchMode == true ? Environment.NewLine + Strings.Ai_SwitchLaunchMode : "")
         : Execution.Name switch
     {
-        "create_instance" => Strings.Ai_ApprovalHint,
+        "create_instance" => BuildApprovalHint(),
         "launch_instance" => Strings.Ai_LaunchHint,
         "update_mod" => Strings.Ai_UpdateHint,
         "set_instance_memory" when Execution.Preview?.SwitchesLaunchMode == true => Strings.Ai_SwitchLaunchMode,
@@ -128,6 +128,18 @@ public sealed partial class ToolCardViewModel(ToolExecution tool, Guid messageId
         "authorize_launch_option" when Execution.Preview?.LaunchOptions != LaunchExtras.AutoRepair => Strings.Ai_CommandWarning,
         _ => Strings.Ai_RepairHint
     };
+
+    private string BuildApprovalHint()
+    {
+        var lines = new List<string> { Strings.Ai_ApprovalHint };
+        if (Execution.Preview?.OmittedSuggestions is { Length: > 0 } omitted)
+            lines.Add(string.Format(Strings.Ai_ProposalOmissions, string.Join(", ", omitted)));
+        if (Execution.Preview?.NonReleaseMods is { Length: > 0 } nonRelease)
+            lines.Add(string.Format(Strings.Ai_NonReleaseMods, string.Join(", ", nonRelease)));
+        if (Execution.Preview?.UnknownLoaderRequirements is { Length: > 0 } unknown)
+            lines.Add(string.Format(Strings.Ai_UnknownRequirements, string.Join(", ", unknown)));
+        return string.Join(Environment.NewLine, lines);
+    }
 
     public string Stage => Execution.Stage == ToolStage.Installing && Execution.Percent is { } percent
         ? string.Format(Strings.Ai_InstallProgress, Strings.Ai_Installing, percent)

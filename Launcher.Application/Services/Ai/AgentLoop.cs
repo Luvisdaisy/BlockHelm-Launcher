@@ -58,9 +58,13 @@ public sealed class AgentLoop(
                     { Role: ChatRole.Assistant, IsFinal: true } previous)
                     context.Build.SearchCheckpoint = previous.Parts.FirstOrDefault(p => p.Kind == ChatPartKind.BuildStatus &&
                         p.Text.StartsWith("api_search_pending\n", StringComparison.Ordinal))?.Text;
+                if (context.Build.Request.Active)
+                    context.Build.Proposal = BuildProposal.Read(session, prompt);
                 if (context.Build.Request.WantsCreation)
-                    context.Build.Retained = BuildPlanContinuity.Retained(session, prompt);
-                if (linkedInstance is null && !context.Build.Request.InspectBuild)
+                    context.Build.Retained = context.Build.Request.RecoveredPlan is { } previousPlan
+                        ? BuildPlanContinuity.Remaining(previousPlan, context.Build.Request.RetryEdits ?? prompt) ?? previousPlan.Mods
+                        : BuildPlanContinuity.Retained(session, prompt);
+                if (linkedInstance is null && !context.Build.Request.InspectBuild && context.Build.Request.RecoveredPlan is null)
                     context.Build.Discovery.Restore(session);
             }
             for (var step = 0; step < MaximumSteps; step++)
@@ -113,6 +117,25 @@ public sealed class AgentLoop(
                     }
                 }
 
+                if (context.Build.Request.RecoveredPlan is { } retry && !context.Build.RetriedDiscovery &&
+                    context.Build.Target is not null && !context.Build.Discovery.ResolutionFailed &&
+                    context.Instances is not null && !context.Closed && linkedInstance is null)
+                {
+                    if (retry.RootHash != context.Build.InstanceRootHash)
+                    {
+                        final = Finish(new(ChatPartKind.BuildStatus, ChatPartState.Done, "retry_root_changed"));
+                        break;
+                    }
+                    context.Build.RetriedDiscovery = true;
+                    logger.LogInformation("AI build retry. ChatId={ChatId} Projects={Count}", session.Id, context.Build.Retained.Count);
+                    foreach (var mod in context.Build.Retained)
+                    {
+                        // Rehydrate project identity only. The tool must fetch a fresh project and version.
+                        context.Build.Projects[mod.ProjectId] = new() { ProjectId = mod.ProjectId, Title = mod.Title };
+                        context.Build.Discovery.RestoredProjects.Add(mod.ProjectId);
+                        await QueryAsync("get_mod_versions", new { projectId = mod.ProjectId }).ConfigureAwait(false);
+                    }
+                }
                 var recovering = context.Build.RecoveringVersions;
                 if (recovering)
                     logger.LogInformation("AI version recovery. ChatId={ChatId} Reason={Reason} Steps={Steps}",

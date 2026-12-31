@@ -46,7 +46,11 @@ internal static class BuildPlanContinuity
         }
         if (plan is null)
             return [];
+        return Remaining(plan, userText) ?? [];
+    }
 
+    internal static IReadOnlyList<PlannedMod>? Remaining(InstancePlan plan, string userText)
+    {
         var removed = new HashSet<string>(StringComparer.Ordinal);
         foreach (var clause in Clauses.Split(userText).Select(c => c.Trim()))
         {
@@ -63,12 +67,12 @@ internal static class BuildPlanContinuity
             {
                 var key = Normalize(item);
                 if (key.Length == 0)
-                    return [];
+                    return null;
                 var matches = plan.Mods.Where(m => Normalize(m.Title) == key || Normalize(m.ProjectId) == key ||
                     key == "小地图" && Normalize(m.Title).Contains("minimap", StringComparison.OrdinalIgnoreCase)).ToArray();
                 // An ambiguous or unknown removal makes the whole hint unsafe to reuse.
                 if (matches.Length != 1)
-                    return [];
+                    return null;
                 removed.Add(matches[0].ProjectId);
             }
         }

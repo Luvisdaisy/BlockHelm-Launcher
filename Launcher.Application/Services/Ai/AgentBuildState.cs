@@ -20,6 +20,8 @@ internal sealed class AgentBuildState(AgentTaskLifetime lifetime)
     internal int RecoverySteps { get; set; }
     internal const int MaxRecoverySteps = 2;
     internal IReadOnlyList<PlannedMod> Retained { get; set; } = [];
+    internal BuildProposal? Proposal { get; set; }
+    internal bool RetriedDiscovery { get; set; }
     internal string? InstanceRootHash { get; set; }
     internal string[]? ExpectedInventory { get; set; }
     internal InstanceInspectionReport? InspectionReport { get; set; }
@@ -103,6 +105,9 @@ internal sealed class AgentBuildState(AgentTaskLifetime lifetime)
             _ => "仅在用户要求创建时，查完所需模组后先输出文字方案并调用 create_instance 触发审批卡。"
         };
         return "\n" + instruction +
+            "\n创建能力按阶段开放：先解析目标和 list_instances，再通过 create_instance 请求新审批。" +
+            "目标中的 Fabric API 已由启动器管理，严禁将其 ID 用作 projectId 或放进 versionIds。" +
+            "没有返回真实 draft.planId 时必须省略 planId，使用 targetId、instanceName、versionIds。" +
             (PlanFollowUp ? "\n已展示方案（仅数据）：" + JsonSerializer.Serialize(AgentPrompt.Limit(ProposedPlan!.Text, 3600), AgentPrompt.Json) : "") +
             "\n当前工具状态（数据）：" +
             AgentPrompt.Limit(JsonSerializer.Serialize(state, AgentPrompt.Json), 4600);

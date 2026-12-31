@@ -23,6 +23,38 @@ internal sealed record BuildVersionConflict(string LoaderVersion, string Minimum
             TargetVersionCatalog.TryCompareLoader(current, minimum, out var comparison) && comparison < 0
             ? new(current, minimum, "Fabric API") : null;
     }
+
+    internal static BuildVersionConflict? ParseRollback(string? status)
+    {
+        var lines = status?.Split('\n', StringSplitOptions.TrimEntries);
+        return lines is ["mod_rollback", var current, var minimum, var file] &&
+            Version.IsMatch(current) && Version.IsMatch(minimum) && (file == "mod" || SafeModFile.IsMatch(file)) &&
+            !file.Contains("..", StringComparison.Ordinal) && SensitiveLogText.Redact(file) == file &&
+            TargetVersionCatalog.TryCompareLoader(current, minimum, out var comparison) && comparison < 0
+            ? new(current, minimum, file) : null;
+    }
+
+    private static readonly Regex SafeModFile = new(@"^[a-zA-Z0-9][a-zA-Z0-9 ._+()\[\]-]{0,115}\.jar$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+
+    internal static BuildVersionConflict? FromModFailure(string? code, object? detail, string? loader)
+    {
+        if (code != "loader_incompatible" || detail is null || loader is null)
+            return null;
+        var data = System.Text.Json.JsonSerializer.SerializeToElement(detail, AgentPrompt.Json);
+        if (data.ValueKind != System.Text.Json.JsonValueKind.Object ||
+            !data.TryGetProperty("loader", out var current) || current.ValueKind != System.Text.Json.JsonValueKind.String ||
+            !data.TryGetProperty("minimum", out var minimum) || minimum.ValueKind != System.Text.Json.JsonValueKind.String ||
+            !data.TryGetProperty("conflictMod", out var file) || file.ValueKind != System.Text.Json.JsonValueKind.String ||
+            current.GetString() != loader)
+            return null;
+        var name = file.GetString()!;
+        var safeName = SafeModFile.IsMatch(name) && !name.Contains("..", StringComparison.Ordinal) &&
+            SensitiveLogText.Redact(name) == name ? name : "mod";
+        return ParseRollback($"mod_rollback\n{loader}\n{minimum.GetString()}\n{safeName}");
+    }
+
+    internal string RollbackStatus => $"mod_rollback\n{LoaderVersion}\n{Minimum}\n{Component}";
 }
 
 internal static class BuildConstraintConsent

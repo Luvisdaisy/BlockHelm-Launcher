@@ -82,6 +82,19 @@ internal static class AgentToolAvailability
             "create_instance" => !context.Build.Request.AdviceOnly && context.Build.Target is not null &&
                 context.Instances is not null && !context.Build.Discovery.ResolutionFailed,
             _ => false
-        }).ToArray();
+        }).Select(tool => ConstrainDraft(tool, context.Build.Discovery.Draft)).ToArray();
+    }
+
+    private static AgentToolDefinition ConstrainDraft(AgentToolDefinition tool, InstancePlan? draft)
+    {
+        if (tool.Name != "create_instance")
+            return tool;
+        var schema = JsonNode.Parse(tool.Parameters.GetRawText())!;
+        var properties = schema["properties"]!.AsObject();
+        if (draft is null)
+            properties.Remove("planId");
+        else
+            properties["planId"]!["enum"] = new JsonArray(draft.PlanId.ToString());
+        return tool with { Parameters = JsonSerializer.SerializeToElement(schema) };
     }
 }

@@ -210,6 +210,12 @@ public sealed partial class ChatPartViewModel(ToolGroupViewModel? toolGroup = nu
             "api_search_pending" => string.Format(Strings.Ai_BuildApiSearchPending,
                 lines.ElementAtOrDefault(1) ?? "", lines.ElementAtOrDefault(2) ?? ""),
             "server_rules_unverified" => Strings.Ai_BuildServerRulesUnverified,
+            "mods_unverified" => Strings.Ai_ModsUnverified,
+            "mod_incompatible" or "mod_rollback" => string.Format(
+                lines[0] == "mod_rollback" ? Strings.Ai_ModRollback : Strings.Ai_ModIncompatible,
+                lines.ElementAtOrDefault(1) ?? "", lines.ElementAtOrDefault(2) ?? "", lines.ElementAtOrDefault(3) ?? ""),
+            "mod_unverified" => string.Format(Strings.Ai_ModUnverified, lines.ElementAtOrDefault(1) ?? ""),
+            "retry_root_changed" => Strings.Ai_RetryRootChanged,
             _ => Strings.Ai_BuildUnverifiedAdvice
         };
         return lines is ["target_verified", var version, ..]

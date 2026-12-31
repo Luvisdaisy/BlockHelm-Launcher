@@ -46,51 +46,119 @@ internal static class FabricLoaderRequirements
         }
     }
 
+    // Null means the archive could not be fully inspected. An empty string means
+    // the inspected metadata contains no explicit lower bound.
+    internal static string? ReadRequirement(Stream jar)
+    {
+        ArgumentNullException.ThrowIfNull(jar);
+        long? position = jar.CanSeek ? jar.Position : null;
+        try
+        {
+            var budget = new ReadBudget();
+            if (jar.CanSeek)
+            {
+                var minimum = ReadArchive(jar, budget, 0);
+                return minimum ?? (budget.Incomplete ? null : string.Empty);
+            }
+            using var buffer = ReadBounded(jar, MaxArchiveBytes);
+            if (buffer is null)
+                return null;
+            var result = ReadArchive(buffer, budget, 0);
+            return result ?? (budget.Incomplete ? null : string.Empty);
+        }
+        catch (Exception exception) when (exception is IOException or InvalidDataException
+                                          or JsonException or NotSupportedException or ArgumentException)
+        {
+            return null;
+        }
+        finally
+        {
+            if (position.HasValue)
+                jar.Position = position.Value;
+        }
+    }
+
     private static string? ReadArchive(Stream stream, ReadBudget budget, int depth)
     {
         if (!HasSafeDirectory(stream))
+        {
+            budget.Incomplete = true;
             return null;
+        }
 
         stream.Position = 0;
         using var archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true);
         var entries = new Dictionary<string, ZipArchiveEntry>(StringComparer.Ordinal);
         foreach (var entry in archive.Entries)
             if (!entries.TryAdd(entry.FullName, entry))
+            {
+                budget.Incomplete = true;
                 return null;
+            }
 
         if (!entries.TryGetValue("fabric.mod.json", out var metadata)
             || metadata.Length > MaxMetadataBytes)
+        {
+            budget.Incomplete = true;
             return null;
+        }
 
         using var metadataStream = metadata.Open();
         using var bytes = ReadBounded(metadataStream, MaxMetadataBytes);
         if (bytes is null)
+        {
+            budget.Incomplete = true;
             return null;
+        }
         using var document = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 32 });
         var root = document.RootElement;
         if (root.ValueKind != JsonValueKind.Object)
+        {
+            budget.Incomplete = true;
             return null;
+        }
 
         string? minimum = null;
-        if (TryProperty(root, "depends", out var depends)
-            && TryProperty(depends, "fabricloader", out var predicate))
-            minimum = ReadPredicate(predicate);
+        if (TryProperty(root, "depends", out var depends))
+        {
+            if (depends.ValueKind != JsonValueKind.Object)
+                budget.Incomplete = true;
+            else if (TryProperty(depends, "fabricloader", out var predicate))
+            {
+                minimum = ReadPredicate(predicate);
+                if (minimum is null && !(predicate.ValueKind == JsonValueKind.String && predicate.GetString()?.Trim() == "*"))
+                    budget.Incomplete = true;
+            }
+        }
 
-        if (depth >= MaxDepth || !TryProperty(root, "jars", out var jars)
-            || jars.ValueKind != JsonValueKind.Array)
+        if (!TryProperty(root, "jars", out var jars))
             return minimum;
+        if (jars.ValueKind != JsonValueKind.Array || depth >= MaxDepth && jars.GetArrayLength() > 0)
+        {
+            budget.Incomplete = true;
+            return minimum;
+        }
 
         foreach (var nested in jars.EnumerateArray())
         {
             if (budget.Count >= MaxNestedCount)
+            {
+                budget.Incomplete = true;
                 break;
+            }
             if (!TryProperty(nested, "file", out var file) || file.ValueKind != JsonValueKind.String)
+            {
+                budget.Incomplete = true;
                 continue;
+            }
             var name = file.GetString();
             if (!IsNestedPath(name) || !entries.TryGetValue(name!, out var entry)
                 || entry.Length <= 0 || entry.Length > MaxNestedBytes
                 || entry.Length > MaxTotalNestedBytes - budget.Bytes)
+            {
+                budget.Incomplete = true;
                 continue;
+            }
 
             budget.Count++;
             budget.Bytes += (int)entry.Length;
@@ -99,13 +167,17 @@ internal static class FabricLoaderRequirements
                 using var nestedStream = entry.Open();
                 using var nestedBytes = ReadBounded(nestedStream, (int)entry.Length);
                 if (nestedBytes is null)
+                {
+                    budget.Incomplete = true;
                     continue;
+                }
                 minimum = Higher(minimum, ReadArchive(nestedBytes, budget, depth + 1));
             }
             catch (Exception exception) when (exception is IOException or InvalidDataException
                                               or JsonException or NotSupportedException or ArgumentException)
             {
                 // An unreadable nested archive supplies no trustworthy requirement.
+                budget.Incomplete = true;
             }
         }
         return minimum;
@@ -122,7 +194,7 @@ internal static class FabricLoaderRequirements
             if (!property.NameEquals(name))
                 continue;
             if (found)
-                return false;
+                throw new InvalidDataException("Duplicate Fabric metadata property.");
             value = property.Value;
             found = true;
         }
@@ -274,5 +346,6 @@ internal static class FabricLoaderRequirements
     {
         internal int Count;
         internal int Bytes;
+        internal bool Incomplete;
     }
 }

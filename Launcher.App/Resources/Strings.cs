@@ -378,6 +378,15 @@ public static class Strings
     public static string Ai_BuildOmittedMods => Get(nameof(Ai_BuildOmittedMods));
     public static string Ai_BuildApiUnavailable => Get(nameof(Ai_BuildApiUnavailable));
     public static string Ai_BuildApiSearchPending => Get(nameof(Ai_BuildApiSearchPending));
+    public static string Ai_LinkAction => Get(nameof(Ai_LinkAction));
+    public static string Ai_NonReleaseMods => Get(nameof(Ai_NonReleaseMods));
+    public static string Ai_ProposalOmissions => Get(nameof(Ai_ProposalOmissions));
+    public static string Ai_UnknownRequirements => Get(nameof(Ai_UnknownRequirements));
+    public static string Ai_ModsUnverified => Get(nameof(Ai_ModsUnverified));
+    public static string Ai_ModIncompatible => Get(nameof(Ai_ModIncompatible));
+    public static string Ai_ModUnverified => Get(nameof(Ai_ModUnverified));
+    public static string Ai_ModRollback => Get(nameof(Ai_ModRollback));
+    public static string Ai_RetryRootChanged => Get(nameof(Ai_RetryRootChanged));
     public static string Ai_BuildServerRulesUnverified => Get(nameof(Ai_BuildServerRulesUnverified));
     public static string Ai_InspectLoaderConflict => Get(nameof(Ai_InspectLoaderConflict));
     public static string Ai_InspectTitle => Get(nameof(Ai_InspectTitle));

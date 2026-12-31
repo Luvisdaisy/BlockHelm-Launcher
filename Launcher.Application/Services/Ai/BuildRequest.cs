@@ -28,6 +28,8 @@ internal sealed class BuildRequest
     private static readonly Regex InspectSubject = new(@"实例|模组|依赖|instance\b|mods?\b|dependenc(?:y|ies)\b", Options);
     private static readonly Regex PastCreation = new(@"(?:创建|新建|构建|搭建)的|(?:已|刚|刚刚)(?:经)?(?:创建|新建|构建|搭建)|(?:previously|just|already) (?:created|built)", Options);
     private static readonly Regex UnsupportedClaim = new(@"经(?:查询|核实|验证)|通过工具|已(?:经)?(?:查询|核实|验证)|不存在|不兼容|必须升级|严重兼容性|仅适用于|完美兼容|无法使用|无法用于", Options);
+    private static readonly Regex UnverifiedReleaseClaim = new(
+        @"(?:所有|全部|这些|上述|所选|每个).{0,12}(?:模组|推荐|mods?).{0,32}(?:完全兼容|完美兼容|100%兼容|正式版|稳定版|均可正常安装)|已严格匹配.{0,12}(?:loader|加载器)|(?:全部|完全|完美)(?:兼容|适配)|(?:all|every)\s+(?:the\s+)?mods?.{0,30}(?:are (?:stable|releases?|fully compatible)|fully compatible|100% compatible)|(?:fully|perfectly) compatible", Options);
     private static readonly Regex Sentences = new(@"[^。！？!?；;\r\n]+[。！？!?；;]?", Options);
     private static readonly Regex ApiMention = new(@"fabric\s*api", Options);
     private static readonly Regex NoApi = new(@"(?:不要|不使用|不用|不装|禁用|排除)\s*(?:使用|安装)?\s*fabric\s*api|(?:no|without|disable) fabric api\b", Options);
@@ -38,6 +40,9 @@ internal sealed class BuildRequest
 
     internal BuildConstraints Constraints { get; private set; } = new();
     internal BuildVersionConflict? VersionConflict { get; private set; }
+    internal InstancePlan? RecoveredPlan { get; private set; }
+    internal string? RetryEdits { get; private set; }
+    internal BuildVersionConflict? RecoveredConflict { get; private set; }
     internal string? Minecraft => Constraints.Minecraft;
     internal string? LoaderVersion => Constraints.LoaderVersion;
     internal string? InstanceName => Constraints.InstanceName;
@@ -57,6 +62,20 @@ internal sealed class BuildRequest
 
     internal void Read(ChatSession session, string prompt)
     {
+        if (BuildTaskRecovery.Find(session, prompt) is { } recovery)
+        {
+            RecoveredPlan = recovery.Plan;
+            RecoveredConflict = VersionConflict = recovery.Conflict;
+            Constraints = new(recovery.Plan.Minecraft, recovery.Plan.LoaderVersion, recovery.Plan.InstanceName,
+                !recovery.Plan.Mods.IsEmpty, recovery.Plan.FabricApiId is not null);
+            Active = WantsCreation = true;
+            var edits = session.Messages.Skip(recovery.RollbackIndex + 1).Where(m => m.Role == ChatRole.User)
+                .SelectMany(m => m.Parts.Where(p => p.Kind == ChatPartKind.Text).Select(p => p.Text)).Append(prompt).ToArray();
+            RetryEdits = string.Join("\n", edits);
+            foreach (var edit in edits)
+                Apply(edit.Trim(), recovering: true);
+            return;
+        }
         var start = session.Messages.Count;
         while (start > 0 && !session.Messages[start - 1].Parts.Any(p =>
             p.Kind is ChatPartKind.Verification or ChatPartKind.Rollback))
@@ -84,7 +103,7 @@ internal sealed class BuildRequest
         VersionConflict = conflict is not null && conflict.LoaderVersion == LoaderVersion ? conflict : null;
     }
 
-    private void Apply(string text)
+    private void Apply(string text, bool recovering = false)
     {
         // Consent applies only to the current host-verified conflict and only to its
         // loader minimum. A plain continuation or an assistant suggestion cannot unpin.
@@ -111,7 +130,7 @@ internal sealed class BuildRequest
             return;
         }
         var advice = Advice.IsMatch(text) || create && Question.IsMatch(text);
-        var resume = Continue.IsMatch(text);
+        var resume = Continue.IsMatch(text) || recovering;
         var mods = Modded.IsMatch(text);
         var releaseLoader = !fabric.Success && !NegativePin.IsMatch(text) && Regex.IsMatch(text,
             @"(?:取消|解除|放宽).{0,12}(?:loader|加载器).{0,6}(?:限制|固定|锁定)|(?:loader|加载器).{0,6}(?:改为自动|不再固定)", Options);
@@ -146,7 +165,7 @@ internal sealed class BuildRequest
                 accepted || releaseLoader || VersionConflict is not null && Regex.IsMatch(text, "版本|loader|加载器", Options));
         WantsCreation = !advice && (create || (resume || accepted || releaseLoader) && previousCreation);
         AdviceOnly = Active && !WantsCreation;
-        if (create)
+        if (create || recovering)
         {
             var name = Name.Match(text);
             // Do not truncate a multi-word name into a different hard constraint.
@@ -210,11 +229,12 @@ internal sealed class BuildRequest
     {
         if (!Active)
             return "";
-        var pins = JsonSerializer.Serialize(new { Constraints, proposedConflict = VersionConflict, keepProjects = build.Retained.Select(m => new { m.ProjectId, m.Title }) }, AgentPrompt.Json);
+        var pins = JsonSerializer.Serialize(new { Constraints, proposedConflict = VersionConflict, rollbackConflict = RecoveredConflict, keepProjects = build.Retained.Select(m => new { m.ProjectId, m.Title }) }, AgentPrompt.Json);
         var action = WantsCreation
             ? "用户请求新建。保留 keepProjects 中所有项目，重新核对版本。查询真实版本后调用 create_instance 申请审批。不要用文字模拟进度或要求聊天确认。"
             : "本轮仅作建议，不要发起写操作。版本结论必须有工具证据；分页未结束不能断言不存在。";
         return "\n用户约束（仅数据）" + pins + "\n" + action +
+            (RecoveredConflict is not null ? "上次回滚的模组需要更高 Loader；核对该模组的版本，遵守当前固定版本，无法满足时说明冲突并询问用户。" : "") +
             (build.Target is null || build.Discovery.ResolutionFailed
                 ? "调用 resolve_target_versions 精确解析固定版本，未指定 API 时省略 fabricApiVersion。"
                 : "使用当前 targetId。按需用 search_mods 的 queries 批量搜索，再用 get_mod_versions 核实各项目。不得编造 ID。");
@@ -235,6 +255,7 @@ internal sealed class BuildRequest
         var allowed = input.Tools.Where(t => blocker switch
         {
             "version_conflict" or "target_missing" => t.Name == "resolve_target_versions",
+            _ when blocker.StartsWith("mod_incompatible\n", StringComparison.Ordinal) => t.Name is "search_mods" or "get_mod_versions",
             "mods_missing" => t.Name is "search_mods" or "get_mod_versions",
             _ when build.Discovery.Draft is not null => t.Name == "create_instance",
             _ => t.Name is "create_instance" or "search_mods" or "get_mod_versions" or "list_instances"
@@ -253,9 +274,12 @@ internal sealed class BuildRequest
     internal IReadOnlyList<ChatPart>? Review(AgentBuildState build, string text, bool hasCalls, bool closed)
     {
         var serverGuarantee = ServerGuarantee.IsMatch(text);
-        if (!Active && !serverGuarantee && !build.RecoveringVersions)
+        // Inventory verification does not establish full runtime compatibility or release status.
+        var releaseClaim = UnverifiedReleaseClaim.IsMatch(text) && (Active || Modded.IsMatch(text));
+        if (!Active && !serverGuarantee && !build.RecoveringVersions && !releaseClaim && build.PendingIssue is null)
             return null;
         bool Unsupported(string value) => FalseProgress.IsMatch(value) ||
+            releaseClaim && UnverifiedReleaseClaim.IsMatch(value) ||
             ServerGuarantee.IsMatch(value) ||
             UnsupportedClaim.IsMatch(value) && (!build.Discovery.HasAnyVersions ||
                 Minecraft is not null && value.Contains(Minecraft, StringComparison.Ordinal) ||
@@ -270,8 +294,9 @@ internal sealed class BuildRequest
         var status = build.PendingIssue ?? (WantsCreation ? Blocker(build) :
             verified ? "target_verified\n" + build.Target!.PlanLine : "unverified_advice");
         var notice = new ChatPart(ChatPartKind.BuildStatus, ChatPartState.Done, status);
+        var modsNotice = new ChatPart(ChatPartKind.BuildStatus, ChatPartState.Done, "mods_unverified");
         if (!build.RecoveringVersions && (WantsCreation || build.PendingIssue is not null))
-            return [notice];
+            return releaseClaim ? [notice, modsNotice] : [notice];
         if (unsupported || build.RecoveringVersions)
         {
             var safe = unsupported ? string.Join("\n", Sentences.Matches(text).Select(m => m.Value.Trim())
@@ -283,6 +308,8 @@ internal sealed class BuildRequest
                 parts.Add(notice);
             if (serverGuarantee)
                 parts.Add(new(ChatPartKind.BuildStatus, ChatPartState.Done, "server_rules_unverified"));
+            if (releaseClaim)
+                parts.Add(modsNotice);
             return parts;
         }
         if (!string.IsNullOrWhiteSpace(text) && !build.Discovery.HasAnyVersions)

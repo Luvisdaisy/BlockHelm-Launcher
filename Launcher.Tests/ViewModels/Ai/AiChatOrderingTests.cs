@@ -311,7 +311,9 @@ public sealed class AiChatOrderingTests
         Assert.True(await vm.FocusInstanceAsync(pack));
         Assert.Equal("draft", vm.Prompt);
         Assert.Equal("Pack", vm.LinkedInstance?.InstanceName);
-        vm.LinkedInstance = vm.LinkChoices.Last();
+        vm.SelectedLinkChoice = vm.LinkChoices.Last();
+        Assert.Equal("Pack", vm.LinkedInstance?.InstanceName);
+        await vm.LinkSelectedInstanceCommand.ExecuteAsync(null);
         Assert.Equal("Other", vm.LinkedInstance?.InstanceName);
         vm.ClearLinkedInstanceCommand.Execute(null);
         Assert.Null(vm.LinkedInstance);
@@ -362,7 +364,9 @@ public sealed class AiChatOrderingTests
         Assert.Equal(new[] { "Pack", "Other" }, vm.LinkChoices.Select(choice => choice.InstanceName).ToArray());
         Assert.Null(vm.LinkedInstance);
         Assert.True(vm.NeedsLink);
-        vm.LinkedInstance = vm.LinkChoices[0];
+        vm.SelectedLinkChoice = vm.LinkChoices[0];
+        Assert.Null(vm.LinkedInstance);
+        await vm.LinkSelectedInstanceCommand.ExecuteAsync(null);
         Assert.True(vm.HasLinkedInstance);
         Assert.False(vm.NeedsLink);
         Assert.Contains("1.20.1", vm.LinkedSummary);
@@ -383,7 +387,8 @@ public sealed class AiChatOrderingTests
             new() { Name = "Other", InstanceDirectory = "other" }]);
         var vm = CreateViewModel(new ScriptedLoop(_ => { }), instances);
         await vm.ActivateAsync();
-        vm.LinkedInstance = vm.LinkChoices.Single(choice => choice.InstanceName == "Pack");
+        vm.SelectedLinkChoice = vm.LinkChoices.Single(choice => choice.InstanceName == "Pack");
+        await vm.LinkSelectedInstanceCommand.ExecuteAsync(null);
 
         instances.CreatedInstances.RemoveAt(1);
         await vm.ActivateAsync();
@@ -396,6 +401,55 @@ public sealed class AiChatOrderingTests
         Assert.Empty(vm.LinkChoices);
         Assert.Null(vm.LinkedInstance);
         Assert.False(vm.HasLinkChoices);
+    }
+
+    [Theory]
+    [InlineData(ToolStage.Rejected, false)]
+    [InlineData(ToolStage.Completed, false)]
+    [InlineData(ToolStage.Failed, true)]
+    public async Task ToolSettlementAndRefreshNeverLinkAnUnselectedInstance(ToolStage stage, bool rollback)
+    {
+        var instances = new FakeGameInstanceService();
+        instances.CreatedInstances.Add(new() { Name = "Fabulously Optimized", InstanceDirectory = "pack" });
+        var loop = new ScriptedLoop(publish =>
+        {
+            publish(new(AgentEventKind.AgentStart));
+            var tool = new ToolExecution("call", "install_mod", true, Stage: stage);
+            var message = Message(ChatRole.Tool, rollback
+                ? new ChatPart(ChatPartKind.Rollback, ChatPartState.Done, "")
+                : Step(tool));
+            publish(new(AgentEventKind.ToolExecutionEnd, message, Tool: tool));
+            publish(new(AgentEventKind.AgentSettled));
+        });
+        var vm = CreateViewModel(loop, instances);
+        await vm.ActivateAsync();
+        // A WPF ComboBox can select the first item while its source is refreshed.
+        vm.SelectedLinkChoice = Assert.Single(vm.LinkChoices);
+        vm.Prompt = "build a new instance";
+        await vm.SendCommand.ExecuteAsync(null);
+        await vm.ActivateAsync();
+        Assert.Null(vm.LinkedInstance);
+        Assert.Null(loop.Linked);
+        vm.NewChatCommand.Execute(null);
+        Assert.Null(vm.LinkedInstance);
+        Assert.Null(vm.SelectedLinkChoice);
+    }
+
+    [Fact]
+    public async Task MissingCandidateCannotReplaceAnExistingLink()
+    {
+        var instances = new FakeGameInstanceService();
+        instances.CreatedInstances.AddRange([
+            new() { Name = "Pack", InstanceDirectory = "pack" },
+            new() { Name = "Other", InstanceDirectory = "other" }]);
+        var vm = CreateViewModel(new ScriptedLoop(_ => { }), instances);
+        await vm.ActivateAsync();
+        vm.SelectedLinkChoice = vm.LinkChoices[0];
+        await vm.LinkSelectedInstanceCommand.ExecuteAsync(null);
+        vm.SelectedLinkChoice = vm.LinkChoices[1];
+        instances.CreatedInstances.RemoveAt(1);
+        await vm.LinkSelectedInstanceCommand.ExecuteAsync(null);
+        Assert.Equal("Pack", vm.LinkedInstance?.InstanceName);
     }
 
     private static AiChatViewModel CreateViewModel(IAgentLoop loop, FakeGameInstanceService? instances = null)

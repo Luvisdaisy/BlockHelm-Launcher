@@ -10,7 +10,8 @@ using Launcher.Domain.Models.Ai;
 
 namespace Launcher.Application.Services.Ai;
 
-public sealed class InstancePlanService(TargetVersionCatalog targets, IResourceCatalogService catalog, ISettingsService settings)
+public sealed class InstancePlanService(TargetVersionCatalog targets, IResourceCatalogService catalog, ISettingsService settings,
+    IFabricLoaderRequirements? requirements = null)
 {
     internal async Task<ToolPreview?> PrepareAsync(JsonElement args, AgentToolContext context, bool write, CancellationToken ct)
     {
@@ -20,19 +21,33 @@ public sealed class InstancePlanService(TargetVersionCatalog targets, IResourceC
             throw new ToolException("resolve_target_versions_first", new { reason = "last_resolution_failed", target.TargetId });
         if (write && context.Instances is null)
             throw new ToolException("list_instances_first", new { recovery = "list_instances" });
+        if (context.Build.Request.RecoveredPlan is { } retry && retry.RootHash != context.Build.InstanceRootHash)
+            throw new ToolException("retry_root_changed");
         if (args.TryGetProperty("targetId", out var handle) && handle.GetString() != target.TargetId)
             throw new ToolException("target_changed", new { expected = handle.GetString(), actual = target.TargetId });
 
         var draft = discovery.Draft;
         var resume = args.TryGetProperty("planId", out var planId);
         if (resume && (draft is null || !Guid.TryParse(planId.GetString(), out var requested) || requested != draft.PlanId))
-            throw new ToolException("plan_changed", new { expected = planId.GetString(), actual = draft?.PlanId,
-                recovery = "prepare_instance" });
+            throw new ToolException("plan_changed", new { actual = draft?.PlanId, target.TargetId,
+                recovery = "Do not invent a planId. Use targetId + instanceName + mod versionIds directly, or a real planId returned by prepare_instance." });
         var name = args.TryGetProperty("instanceName", out var field) ? field.GetString()! :
             resume ? draft!.InstanceName : throw new ToolException("missing_arguments");
         var ids = args.TryGetProperty("versionIds", out var versions)
             ? versions.EnumerateArray().Select(id => id.GetString()!).ToArray()
             : resume ? draft!.Mods.Select(m => m.VersionId).ToArray() : throw new ToolException("missing_arguments");
+        if (!resume && target.Api is { } bundled)
+        {
+            // Repeating the exact base component does not select a second install.
+            ids = ids.Where(id => id != bundled.VersionId).ToArray();
+            if (context.Build.FabricApis.TryGetValue(target.Minecraft, out var apis) &&
+                apis.Any(api => ids.Contains(api.VersionId, StringComparer.Ordinal)))
+                throw new ToolException("fabric_api_version_conflict", new
+                {
+                    included = bundled.VersionId, target.TargetId,
+                    recovery = "Remove Fabric API from versionIds. Change the target only through resolve_target_versions."
+                });
+        }
         if (!VersionDirectoryName.IsSafeDirectoryName(name))
             throw new ToolException("invalid_instance_name");
         if (write)
@@ -85,6 +100,8 @@ public sealed class InstancePlanService(TargetVersionCatalog targets, IResourceC
         if (matches && write)
             build.Validate(draft!, target);
         context.Build.Request.CheckPlan(build.Snapshot);
+        if (context.Build.Request.RecoveredPlan is { } original && original.RootHash != build.Snapshot.RootHash)
+            throw new ToolException("retry_root_changed");
         var omitted = context.Build.Retained.Where(m => !planned.Any(c => c.Project.ProjectId == m.ProjectId)).ToArray();
         if (omitted.Length > 0)
         {
@@ -95,10 +112,57 @@ public sealed class InstancePlanService(TargetVersionCatalog targets, IResourceC
                 recovery = "Verify the missing projects with get_mod_versions and include them in the revised plan."
             });
         }
+        var unverified = await CheckLoadersAsync(context.Build, target, planned, ct);
+        var suggestions = context.Build.Proposal?.OmittedFrom(build.Snapshot);
+        var nonRelease = planned.Where(c => !c.Version.VersionType.Equals("release", StringComparison.OrdinalIgnoreCase))
+            .Select(c => $"{c.Project.Title} ({c.Version.VersionType})").ToArray();
         context.Build.PendingIssue = null;
         context.Build.Prepared = build;
         discovery.Draft = build.Snapshot;
-        return build.Preview();
+        return build.Preview() with
+        {
+            OmittedSuggestions = suggestions is { Length: > 0 } ? suggestions : null,
+            NonReleaseMods = nonRelease.Length > 0 ? nonRelease : null,
+            UnknownLoaderRequirements = unverified.Length > 0 ? unverified : null
+        };
+    }
+
+    private async Task<string[]> CheckLoadersAsync(AgentBuildState build, ResolvedTarget target,
+        List<ModChoice> planned, CancellationToken ct)
+    {
+        if (target.LoaderKind != LoaderKind.Fabric || requirements is null || planned.Count == 0)
+            return [];
+        var minimums = new string?[planned.Count];
+        var budget = new FabricModProbeBudget(96 * 1024 * 1024);
+        await Parallel.ForEachAsync(Enumerable.Range(0, planned.Count),
+            new ParallelOptions { MaxDegreeOfParallelism = 3, CancellationToken = ct }, async (index, token) =>
+            {
+                var choice = planned[index];
+                minimums[index] = await requirements.GetModMinimumAsync(target.Minecraft, choice.Project.ProjectId,
+                    choice.Version.VersionId, budget, token).ConfigureAwait(false);
+            }).ConfigureAwait(false);
+        var unknown = new List<string>();
+        for (var index = 0; index < planned.Count; index++)
+        {
+            var minimum = minimums[index];
+            var choice = planned[index];
+            if (minimum == "")
+                continue;
+            if (!TargetVersionCatalog.TryCompareLoader(target.LoaderVersion, minimum, out var comparison))
+            {
+                unknown.Add(choice.Project.Title);
+                continue;
+            }
+            if (comparison >= 0)
+                continue;
+            build.PendingIssue = $"mod_incompatible\n{target.LoaderVersion}\n{minimum}\n{choice.Project.Title}";
+            throw new ToolException("mod_incompatible", new
+            {
+                choice.Project.ProjectId, choice.Version.VersionId, target.LoaderVersion, minimum,
+                recovery = "Query get_mod_versions for this project without a version pin. Offer a compatible release in a new approval."
+            });
+        }
+        return unknown.ToArray();
     }
 
     internal static void ValidateSelectedDependencies(ResolvedTarget target, IReadOnlyList<ModChoice> planned)

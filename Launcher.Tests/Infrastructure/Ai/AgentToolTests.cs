@@ -806,13 +806,13 @@ public sealed partial class AgentToolTests : TestTempDirectory
             new FakeLoaderProvider { Kind = LoaderKind.NeoForge, LoaderVersions = [new("21.8.1")] },
             new FakeLoaderProvider { Kind = LoaderKind.Quilt, IsImplemented = false },
             new FakeLoaderProvider { Kind = LoaderKind.Vanilla }], new ModrinthService(http), settings, requirements);
-        var plans = new InstancePlanService(versions, catalog, settings);
+        var plans = new InstancePlanService(versions, catalog, settings, requirements);
         var registry = new AgentToolRegistry([
             .. AdditionalTools(settings),
             new ListMinecraftVersionsTool(versions), new GetLoaderVersionsTool(versions),
             new ResolveTargetVersionsTool(versions),
-            new ListInstancesTool(instances, settings, catalog), new SearchModsTool(catalog), new ModVersionsTool(catalog),
-            new InstanceModsTool(instances, settings, catalog), new PrepareInstanceTool(plans),
+            new ListInstancesTool(instances, settings, catalog), new SearchModsTool(catalog), new ModVersionsTool(catalog, requirements),
+            new InstanceModsTool(instances, settings, catalog, requirements), new PrepareInstanceTool(plans),
             new CreateInstanceTool(instances, settings, catalog, plans),
             new InstallModTool(instances, settings, catalog, catalog, catalog)
         ]);

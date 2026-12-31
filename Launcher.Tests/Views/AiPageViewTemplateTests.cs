@@ -33,9 +33,11 @@ public sealed class AiPageViewTemplateTests
         var path = Path.Combine(TestRepository.ProjectDirectory("Launcher.App"), "Views", "Ai", "AiPageView.xaml");
         var text = XDocument.Load(path).ToString();
         Assert.Contains("{Binding LinkChoices}", text);
-        Assert.Contains("{Binding LinkedInstance, Mode=TwoWay}", text);
+        Assert.Contains("{Binding SelectedLinkChoice, Mode=TwoWay}", text);
+        Assert.DoesNotContain("{Binding LinkedInstance, Mode=TwoWay}", text);
+        Assert.Contains("{Binding LinkSelectedInstanceCommand}", text);
         Assert.Contains("{Binding ClearLinkedInstanceCommand}", text);
-        Assert.Contains("{Binding NeedsLink, Converter={StaticResource VisibleWhenTrue}}", text);
+        Assert.Contains("{Binding NeedsLinkChoice, Converter={StaticResource VisibleWhenTrue}}", text);
         Assert.Contains("{x:Static res:Strings.Ai_LinkPlaceholder}", text);
     }
 

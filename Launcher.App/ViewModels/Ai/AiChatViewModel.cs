@@ -134,7 +134,10 @@ public sealed partial class AiChatViewModel(
     private void Select(ChatSession selected)
     {
         if (session.Id != selected.Id)
+        {
             LinkedInstance = null;
+            SelectedLinkChoice = null;
+        }
         session = selected;
         Configuration.ResetSelection();
         Messages = new(Arrange(selected.Messages));

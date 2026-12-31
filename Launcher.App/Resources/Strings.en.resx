@@ -4317,4 +4317,13 @@ The current game folder will be backed up first.</value>
   <data name="Status_RenameInstanceBlockedByExport" xml:space="preserve"><value>This instance is currently being exported. Wait for the export to finish or cancel it before renaming.</value></data>
   <data name="GameSettings_ExportBundleAllLocallyLabel" xml:space="preserve"><value>Bundle all files locally</value></data>
   <data name="GameSettings_ExportBundleAllLocallyHint" xml:space="preserve"><value>Skip online platform matching and pack all selected files directly into the archive.</value></data>
+  <data name="Ai_LinkAction" xml:space="preserve"><value>Link</value></data>
+  <data name="Ai_ProposalOmissions" xml:space="preserve"><value>Earlier suggestions omitted from this approval request include {0}. Review before approving.</value></data>
+  <data name="Ai_UnknownRequirements" xml:space="preserve"><value>Loader requirements could not be verified for {0}. They will be checked again after installation.</value></data>
+  <data name="Ai_ModsUnverified" xml:space="preserve"><value>Matching base versions do not guarantee mod compatibility. Files, dependencies and launch still need verification.</value></data>
+  <data name="Ai_ModIncompatible" xml:space="preserve"><value>{2} needs loader {1} or later. The current version is {0}. Nothing was installed. Select a compatible release or revise the plan.</value></data>
+  <data name="Ai_ModUnverified" xml:space="preserve"><value>Could not verify the version requirements for {0}. Retry or choose another release.</value></data>
+  <data name="Ai_ModRollback" xml:space="preserve"><value>{2} needs loader {1} or later, but the current version is {0}. The build was rolled back. Reply “retry” to check alternatives and request fresh approval.</value></data>
+  <data name="Ai_RetryRootChanged" xml:space="preserve"><value>The game directory changed. Check the directory and start a new build request.</value></data>
+  <data name="Ai_NonReleaseMods" xml:space="preserve"><value>Review these pre-release mods before approving. {0}</value></data>
 </root>

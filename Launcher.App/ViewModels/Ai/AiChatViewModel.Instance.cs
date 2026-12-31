@@ -26,17 +26,25 @@ public sealed partial class AiChatViewModel
     [NotifyPropertyChangedFor(nameof(LinkedSummary), nameof(HasLinkedInstance), nameof(NeedsLink))]
     private AgentInstanceContext? linkedInstance;
 
+    // Selecting a list item only prepares a candidate. Linking requires an explicit command.
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanLinkChoice), nameof(NeedsLinkChoice))]
+    private AgentInstanceContext? selectedLinkChoice;
+
     public bool HasLinkChoices => LinkChoices.Count > 0;
     public bool HasLinkedInstance => LinkedInstance is not null;
     public bool NeedsLink => LinkedInstance is null;
+    public bool NeedsLinkChoice => SelectedLinkChoice is null;
+    public bool CanLinkChoice => SelectedLinkChoice is not null && !ReferenceEquals(SelectedLinkChoice, LinkedInstance);
 
     private string SettingsSummary => LinkedInstance is not { } link ? "" : string.Format(Strings.Ai_LinkSummary,
         link.Minecraft, LoaderDisplayNameProvider.GetDisplayName(link.Loader), link.LoaderVersion,
         link.MemoryMode == MemorySettingsMode.Auto ? Strings.Settings_MemoryModeAuto : $"{link.MemoryMb} MB",
         link.JavaMode == JavaSelectionMode.Auto ? Strings.Settings_JavaSelectionAuto : Strings.Settings_JavaSelectionManual);
 
-    public string LinkedSummary => SettingsSummary +
-        (LinkedInstance?.HasFailure == true ? Environment.NewLine + Strings.Ai_ReadOnlyFailure : "");
+    public string LinkedSummary => LinkedInstance is not { } link ? string.Empty :
+        $"{link.InstanceName} · {SettingsSummary}" +
+        (link.HasFailure ? Environment.NewLine + Strings.Ai_ReadOnlyFailure : "");
 
     private AgentInstanceContext? pendingAnalysis;
 
@@ -48,12 +56,14 @@ public sealed partial class AiChatViewModel
 
         Select(ChatSession.Create());
         LinkedInstance = pendingAnalysis = link;
+        SelectedLinkChoice = link;
         Prompt = link.AnalysisMessage(Strings.Ai_AnalyzePrompt, SettingsSummary);
         return true;
     }
 
     partial void OnLinkedInstanceChanged(AgentInstanceContext? value)
     {
+        OnPropertyChanged(nameof(CanLinkChoice));
         if (!ReferenceEquals(pendingAnalysis, value))
             pendingAnalysis = null;
         if (Prompt == Strings.Ai_AnalyzePrompt)
@@ -66,7 +76,21 @@ public sealed partial class AiChatViewModel
     private void ClearLinkedInstance()
     {
         if (IsIdle)
+        {
+            logger.LogInformation("AI instance link cleared. Reason=ExplicitUnlink");
             LinkedInstance = null;
+            SelectedLinkChoice = null;
+        }
+    }
+
+    [RelayCommand]
+    private async Task LinkSelectedInstanceAsync()
+    {
+        if (IsIdle && CanLinkChoice && SelectedLinkChoice is { } choice)
+        {
+            var success = await LoadLinkAsync(null, null, choice);
+            logger.LogInformation("AI instance link requested. Reason=ExplicitLink Success={Success}", success);
+        }
     }
 
     // Called whenever the shell activates the AI page so instances created after
@@ -87,7 +111,9 @@ public sealed partial class AiChatViewModel
             var prefs = await linkedSettingsService.LoadAsync();
             var list = await linkedInstanceService.GetStoredInstancesAsync(prefs);
             var current = LinkedInstance;
+            var candidate = SelectedLinkChoice;
             var choices = new List<AgentInstanceContext>(list.Count);
+            AgentInstanceContext? refreshedCandidate = null;
             var matched = false;
             foreach (var instance in list)
             {
@@ -100,10 +126,16 @@ public sealed partial class AiChatViewModel
                 {
                     choices.Add(AgentInstanceContext.Create(instance, prefs));
                 }
+                if (candidate?.Matches(instance, prefs) == true)
+                    refreshedCandidate = choices[^1];
             }
             if (current is not null && !matched)
+            {
+                logger.LogInformation("AI instance link cleared. Reason=InstanceChanged");
                 LinkedInstance = null;
+            }
             LinkChoices = choices;
+            SelectedLinkChoice = refreshedCandidate;
         }
         catch (Exception ex)
         {
@@ -141,6 +173,9 @@ public sealed partial class AiChatViewModel
             LinkChoices = list.Select(i => ReferenceEquals(i, targets[0]) ? selected : AgentInstanceContext.Create(i, prefs))
                 .ToArray();
             LinkedInstance = selected;
+            SelectedLinkChoice = selected;
+            if (report is not null)
+                logger.LogInformation("AI instance linked. Reason=LaunchDiagnosis");
             return true;
         }
         catch (Exception ex)

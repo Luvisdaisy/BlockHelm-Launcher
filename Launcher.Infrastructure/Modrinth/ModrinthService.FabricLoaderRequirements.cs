@@ -22,6 +22,111 @@ public sealed partial class ModrinthService : IFabricLoaderRequirements
     private const int MaxApiJarBytes = 8 * 1024 * 1024;
     private readonly Dictionary<(string Minecraft, string Version), string> fabricMinimumCache = new();
     private readonly object fabricMinimumCacheLock = new();
+    private const int MaxModJarBytes = 32 * 1024 * 1024;
+    private readonly Dictionary<(string Minecraft, string Project, string Version), string> modMinimumCache = new();
+    private readonly object modMinimumCacheLock = new();
+    private readonly SemaphoreSlim modMinimumSlots = new(3);
+
+    public Task<string?> GetModMinimumAsync(
+        string minecraftVersion, string projectId, string versionId, CancellationToken cancellationToken) =>
+        GetModMinimumCoreAsync(minecraftVersion, projectId, versionId, null, cancellationToken);
+
+    public Task<string?> GetModMinimumAsync(string minecraftVersion, string projectId, string versionId,
+        FabricModProbeBudget budget, CancellationToken cancellationToken) =>
+        GetModMinimumCoreAsync(minecraftVersion, projectId, versionId, budget, cancellationToken);
+
+    private async Task<string?> GetModMinimumCoreAsync(string minecraftVersion, string projectId, string versionId,
+        FabricModProbeBudget? budget, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (string.IsNullOrWhiteSpace(minecraftVersion) || minecraftVersion.Length > 64
+            || !IsModrinthId(projectId) || !IsModrinthId(versionId))
+            return null;
+
+        var key = (minecraftVersion, projectId, versionId);
+        lock (modMinimumCacheLock)
+            if (modMinimumCache.TryGetValue(key, out var cached))
+                return cached;
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        var acquired = false;
+        try
+        {
+            await modMinimumSlots.WaitAsync(timeout.Token).ConfigureAwait(false);
+            acquired = true;
+            lock (modMinimumCacheLock)
+                if (modMinimumCache.TryGetValue(key, out var cachedAfterWait))
+                    return cachedAfterWait;
+
+            logger.LogDebug("Fabric mod requirement lookup started. ProjectId={ProjectId} VersionId={VersionId}", projectId, versionId);
+            var metadata = await GetBoundedBytesAsync(new Uri($"{BaseUrl}/version/{versionId}"),
+                MaxApiMetadataBytes, timeout.Token).ConfigureAwait(false);
+            if (metadata is null)
+                return null;
+            var version = JsonSerializer.Deserialize<ModrinthVersion>(metadata);
+            if (version is null || version.Id != versionId || version.ProjectId != projectId
+                || version.GameVersions?.Contains(minecraftVersion, StringComparer.Ordinal) != true
+                || version.Loaders?.Contains("fabric", StringComparer.OrdinalIgnoreCase) != true
+                || version.Files is not { Count: > 0 and <= 64 })
+                return null;
+
+            // Use the same primary-file selection as the resource catalog.
+            var file = version.Files.FirstOrDefault(item => item is not null && item.IsPrimary) ?? version.Files[0];
+            if (file is null || file.FileName?.EndsWith(".jar", StringComparison.OrdinalIgnoreCase) != true
+                || file.FileName.IndexOfAny(['/', '\\', ':']) >= 0 || file.Size is not (> 0 and <= MaxModJarBytes)
+                || file.Hashes?.Sha512 is not { Length: 128 } hash
+                || !Uri.TryCreate(file.Url, UriKind.Absolute, out var uri) || !IsFabricCdn(uri))
+                return null;
+
+            byte[] expected;
+            try { expected = Convert.FromHexString(hash); }
+            catch (FormatException) { return null; }
+
+            if (budget is not null && !budget.TryReserve((int)file.Size.Value))
+                return null;
+            var bytes = await GetBoundedBytesAsync(uri, (int)file.Size.Value, timeout.Token).ConfigureAwait(false);
+            if (bytes is null || bytes.Length != file.Size.Value
+                || !CryptographicOperations.FixedTimeEquals(SHA512.HashData(bytes), expected))
+                return null;
+
+            timeout.Token.ThrowIfCancellationRequested();
+            using var jar = new MemoryStream(bytes, writable: false);
+            var minimum = FabricLoaderRequirements.ReadRequirement(jar);
+            timeout.Token.ThrowIfCancellationRequested();
+            if (minimum is not null)
+            {
+                lock (modMinimumCacheLock)
+                {
+                    if (modMinimumCache.Count >= 512)
+                        modMinimumCache.Clear();
+                    modMinimumCache[key] = minimum;
+                }
+                logger.LogDebug("Fabric mod requirement lookup completed. ProjectId={ProjectId} VersionId={VersionId}", projectId, versionId);
+            }
+            return minimum;
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning("Fabric mod requirement lookup timed out. VersionId={VersionId}", versionId);
+            return null;
+        }
+        catch (Exception exception) when (exception is HttpRequestException or IOException
+                                          or InvalidDataException or JsonException or NotSupportedException)
+        {
+            logger.LogWarning("Fabric mod requirement lookup failed. VersionId={VersionId} ErrorType={ErrorType}",
+                versionId, exception.GetType().Name);
+            return null;
+        }
+        finally
+        {
+            if (acquired)
+                modMinimumSlots.Release();
+        }
+    }
+
+    private static bool IsModrinthId(string? value) => value is { Length: > 0 and <= 64 }
+        && value.All(char.IsAsciiLetterOrDigit);
 
     public async Task<string?> GetApiMinimumAsync(
         string minecraftVersion, string versionId, CancellationToken cancellationToken)

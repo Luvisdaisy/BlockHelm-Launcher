@@ -30,7 +30,9 @@ public sealed record InstancePlan(Guid PlanId, string Hash, string TargetId, str
 public sealed record ToolPreview(string InstanceName, string? Minecraft = null, string? Loader = null,
     string? FabricApi = null, string? Mod = null, string? Version = null, long? Size = null,
     string[]? PlannedMods = null, LoaderKind? LoaderKind = null, InstancePlan? Plan = null,
-    LaunchExtras? LaunchOptions = null, string? PreviousValue = null, bool SwitchesLaunchMode = false);
+    LaunchExtras? LaunchOptions = null, string? PreviousValue = null, bool SwitchesLaunchMode = false,
+    string[]? OmittedSuggestions = null, string[]? UnknownLoaderRequirements = null,
+    string[]? NonReleaseMods = null);
 
 public sealed record ToolExecution(string CallId, string Name, bool RequiresApproval,
     string Arguments = "{}", string? Result = null, ToolStage Stage = ToolStage.Preparing,

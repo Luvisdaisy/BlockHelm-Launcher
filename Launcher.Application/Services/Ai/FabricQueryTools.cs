@@ -220,9 +220,9 @@ public sealed class SearchModsTool(IResourceCatalogService catalog)
     }
 }
 
-public sealed class ModVersionsTool(IResourceCatalogService catalog)
+public sealed class ModVersionsTool(IResourceCatalogService catalog, IFabricLoaderRequirements? requirements = null)
     : AgentTool("get_mod_versions", "Use projectId from search_mods. Optionally pin one exact versionId or versionNumber " +
-        "across all compatible files. Otherwise latestCompatibleId selects the newest release or beta. Label beta releases. Use metadata, not filenames, for compatibility.",
+        "across all files. Otherwise latestCompatibleId suggests a sampled candidate, preferring releases. Label beta and unverified files. Never pass the bundled API ID.",
         false, Text("projectId"), Text("versionNumber", optional: true), Text("versionId", optional: true))
 {
     public override ToolPreview? Preview(JsonElement args, AgentToolContext context) =>
@@ -234,6 +234,11 @@ public sealed class ModVersionsTool(IResourceCatalogService catalog)
     {
         var target = Target(context);
         var projectId = Field(args, "projectId");
+        if (target.Api?.VersionId == projectId)
+            throw new ToolException("select_fabric_api_in_target", new
+            {
+                bundledVersionId = projectId, recovery = "Fabric API is included in targetId. Omit it from project and mod version queries."
+            });
         context.Build.Discovery.ForgetVersions(projectId);
         var project = await ProjectAsync(catalog, context, projectId, cancellationToken);
         var id = Optional(args, "versionId");
@@ -243,25 +248,70 @@ public sealed class ModVersionsTool(IResourceCatalogService catalog)
         var exact = id is not null || number is not null;
         var versions = await CompatibleAsync(catalog, target, project, cancellationToken);
         var bundled = target.Api is not null && versions.Any(v => v.VersionId == target.Api.VersionId);
-        var compatible = exact
+        var candidates = exact
             ? versions.Where(v => id is not null ? v.VersionId == id : v.VersionNumber == number).ToArray()
             : versions.Where(v => v.VersionType.Equals("release", StringComparison.OrdinalIgnoreCase)
-                || v.VersionType.Equals("beta", StringComparison.OrdinalIgnoreCase)).Take(6).ToArray();
-        if (exact && compatible.Length != 1)
-            return ToolResult.Failure(compatible.Length == 0 ? "mod_version_not_found" : "ambiguous_mod_version",
-                (compatible.Length == 0 ? versions : compatible).Take(8)
+                || v.VersionType.Equals("beta", StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (exact && candidates.Length != 1)
+            return ToolResult.Failure(candidates.Length == 0 ? "mod_version_not_found" : "ambiguous_mod_version",
+                (candidates.Length == 0 ? versions : candidates).Take(8)
                     .Select(v => new { v.VersionId, v.VersionNumber, v.VersionType }));
-        if (bundled && exact && compatible[0].VersionId != target.Api!.VersionId)
+        if (bundled && exact && candidates[0].VersionId != target.Api!.VersionId)
             return ToolResult.Failure("fabric_api_version_conflict", new[] { target.Api.VersionId });
+
+        var checks = bundled ? Array.Empty<FabricModCheck>() :
+            (await FabricModVersionSelection.InspectAsync(target, projectId, candidates, requirements, cancellationToken)).ToArray();
+        var excluded = checks.Where(c => c.Conflict).ToList();
+        if (excluded.Count != 0 && (exact || excluded.Count == checks.Length))
+            context.Build.PendingIssue = $"mod_incompatible\n{target.LoaderVersion}\n{excluded[0].Minimum}\n{project.Title}";
+        else if (checks.Any(c => !c.Conflict) && context.Build.PendingIssue is { } issue &&
+            issue.StartsWith("mod_incompatible\n", StringComparison.Ordinal) &&
+            issue.EndsWith("\n" + project.Title, StringComparison.Ordinal))
+            context.Build.PendingIssue = null;
+        if (exact && excluded.Count > 0)
+        {
+            // Only inspect older releases after an explicitly requested version is known to conflict.
+            // The caller must select a replacement explicitly.
+            var index = Array.FindIndex(versions, v => v.VersionId == candidates[0].VersionId);
+            var older = versions.Skip(index + 1).Where(v => v.VersionType.Equals("release", StringComparison.OrdinalIgnoreCase)
+                || v.VersionType.Equals("beta", StringComparison.OrdinalIgnoreCase)).ToArray();
+            var alternatives = await FabricModVersionSelection.InspectAsync(target, projectId, older, requirements, cancellationToken);
+            excluded.AddRange(alternatives.Where(c => c.Conflict));
+            var available = alternatives.Where(c => !c.Conflict).OrderBy(c => c.Minimum is null).Take(6).ToArray();
+            foreach (var candidate in available)
+                context.Build.Choices[candidate.Version.VersionId] = new(project, candidate.Version);
+            return ToolResult.FailureWithDetails("mod_incompatible", new
+            {
+                projectId, current = target.LoaderVersion, versionId = candidates[0].VersionId,
+                versionNumber = candidates[0].VersionNumber, minimum = checks[0].Minimum,
+                excludedLoaderConflicts = excluded.Take(6).Select(ConflictDetails),
+                alternatives = available.Select(CheckDetails),
+                olderCandidates = Unchecked(older, alternatives),
+                recovery = "Choose an older version explicitly with get_mod_versions."
+            });
+        }
+        var selected = checks.Where(c => !c.Conflict).OrderBy(c => c.Minimum is null).Take(6).ToArray();
+        var compatible = bundled ? candidates.Take(6).ToArray() : selected.Select(c => c.Version).ToArray();
+        if (!bundled && compatible.Length == 0 && excluded.Count > 0)
+            return ToolResult.FailureWithDetails("mod_incompatible", new
+            {
+                projectId, current = target.LoaderVersion, excludedLoaderConflicts = excluded.Take(6).Select(ConflictDetails),
+                olderCandidates = Unchecked(candidates, checks),
+                recovery = "Select an older version explicitly with get_mod_versions, or choose a newer Fabric Loader."
+            });
         // Keep the selected ID and compatibility metadata replayable even for dependency-heavy results.
         ToolResult Describe(bool compact) => ToolResult.Success(new
         {
             project.Title, project.ProjectId, alreadyIncluded = bundled,
             latestCompatibleId = bundled || exact ? null : compatible.FirstOrDefault()?.VersionId,
             selectedVersionId = !bundled && exact ? compatible[0].VersionId : null,
+            excludedLoaderConflicts = excluded.Take(6).Select(ConflictDetails),
+            olderCandidates = !compact && excluded.Count > 0 ? Unchecked(candidates, checks) : null,
             versions = compatible.Select(v => new
             {
                 v.VersionId, v.VersionNumber, v.VersionType,
+                loaderCheck = checks.FirstOrDefault(c => c.Version.VersionId == v.VersionId)?.Status,
+                loaderMinimum = checks.FirstOrDefault(c => c.Version.VersionId == v.VersionId)?.Minimum,
                 gameVersions = compact ? [target.Minecraft] : v.GameVersions,
                 loaders = compact ? [target.LoaderKind.ToString().ToLowerInvariant()] : v.Loaders,
                 fileName = compact ? null : v.FileName, size = v.ExpectedFileSize,
@@ -280,6 +330,20 @@ public sealed class ModVersionsTool(IResourceCatalogService catalog)
         }
         return output;
     }
+
+    private static IEnumerable<object> Unchecked(IEnumerable<ResourceProjectVersion> versions,
+        IReadOnlyList<FabricModCheck> checks) => versions.Where(v => !checks.Any(c => c.Version.VersionId == v.VersionId))
+        .Take(6).Select(VersionDetails);
+
+    private static object VersionDetails(ResourceProjectVersion version) => new { version.VersionId, version.VersionNumber };
+    private static object ConflictDetails(FabricModCheck check) => new
+    {
+        check.Version.VersionId, check.Version.VersionNumber, minimum = check.Minimum
+    };
+    private static object CheckDetails(FabricModCheck check) => new
+    {
+        check.Version.VersionId, check.Version.VersionNumber, loaderCheck = check.Status, minimum = check.Minimum
+    };
 
     internal static async Task<ResourceProject> ProjectAsync(IResourceCatalogService catalog, AgentToolContext context,
         string projectId, CancellationToken ct)

@@ -1768,4 +1768,13 @@
   <data name="Status_RenameInstanceBlockedByExport" xml:space="preserve"><value>该实例正在导出整合包，请等待导出完成或取消后再重命名。</value></data>
   <data name="GameSettings_ExportBundleAllLocallyLabel" xml:space="preserve"><value>全部本地打包</value></data>
   <data name="GameSettings_ExportBundleAllLocallyHint" xml:space="preserve"><value>跳过在线平台匹配，将所有已选文件直接打包到整合包中。</value></data>
+  <data name="Ai_LinkAction" xml:space="preserve"><value>关联</value></data>
+  <data name="Ai_ProposalOmissions" xml:space="preserve"><value>早先建议中有以下项目未列入本次审批，请核对后再决定。{0}</value></data>
+  <data name="Ai_UnknownRequirements" xml:space="preserve"><value>暂时无法核实以下模组的加载器要求，安装后将再次检查。{0}</value></data>
+  <data name="Ai_ModsUnverified" xml:space="preserve"><value>基础版本匹配不代表所有模组都兼容。具体文件、依赖和启动结果仍需核验。</value></data>
+  <data name="Ai_ModIncompatible" xml:space="preserve"><value>{2} 要求加载器至少为 {1}，当前为 {0}。尚未安装，请改选兼容版本或调整方案。</value></data>
+  <data name="Ai_ModUnverified" xml:space="preserve"><value>暂时无法核验 {0} 的版本要求，请重试或更换候选。</value></data>
+  <data name="Ai_ModRollback" xml:space="preserve"><value>{2} 要求加载器至少为 {1}，当前为 {0}。实例已回滚。回复“重试一次”可重新匹配模组，安装前会再次请求审批。</value></data>
+  <data name="Ai_RetryRootChanged" xml:space="preserve"><value>游戏目录已更改，无法沿用上次任务。请确认目录后重新提出创建请求。</value></data>
+  <data name="Ai_NonReleaseMods" xml:space="preserve"><value>以下模组使用非正式版，请确认是否接受。{0}</value></data>
 </root>

@@ -4317,4 +4317,13 @@
   <data name="Status_RenameInstanceBlockedByExport" xml:space="preserve"><value>此實例正在匯出整合包，請等待匯出完成或取消後再重新命名。</value></data>
   <data name="GameSettings_ExportBundleAllLocallyLabel" xml:space="preserve"><value>全部本機打包</value></data>
   <data name="GameSettings_ExportBundleAllLocallyHint" xml:space="preserve"><value>略過線上平台比對，將所有已選檔案直接打包至整合包中。</value></data>
+  <data name="Ai_LinkAction" xml:space="preserve"><value>關聯</value></data>
+  <data name="Ai_ProposalOmissions" xml:space="preserve"><value>先前建議中有以下項目未列入本次審核，請核對後再決定。{0}</value></data>
+  <data name="Ai_UnknownRequirements" xml:space="preserve"><value>暫時無法核實以下模組的載入器需求，安裝後將再次檢查。{0}</value></data>
+  <data name="Ai_ModsUnverified" xml:space="preserve"><value>基礎版本相符不代表所有模組都相容。檔案、相依性和啟動結果仍需核實。</value></data>
+  <data name="Ai_ModIncompatible" xml:space="preserve"><value>{2} 需要載入器至少為 {1}，目前為 {0}。尚未安裝，請改選相容版本或調整方案。</value></data>
+  <data name="Ai_ModUnverified" xml:space="preserve"><value>暫時無法核實 {0} 的版本需求，請重試或更換候選。</value></data>
+  <data name="Ai_ModRollback" xml:space="preserve"><value>{2} 需要載入器至少為 {1}，目前為 {0}。實例已回復。回覆「retry」可重新比對模組，安裝前會再次要求核准。</value></data>
+  <data name="Ai_RetryRootChanged" xml:space="preserve"><value>遊戲目錄已變更，無法沿用上次任務。請確認目錄後重新提出建立要求。</value></data>
+  <data name="Ai_NonReleaseMods" xml:space="preserve"><value>以下模組使用非正式版，請確認是否接受。{0}</value></data>
 </root>
