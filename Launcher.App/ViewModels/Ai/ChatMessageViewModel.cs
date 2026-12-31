@@ -201,6 +201,12 @@ public sealed partial class ChatPartViewModel(ToolGroupViewModel? toolGroup = nu
             "linked_instance" => Strings.Ai_BuildLinkedInstance,
             "unverified_advice" => Strings.Ai_BuildUnverifiedAdvice,
             "target_verified" => Strings.Ai_BuildTargetVerified,
+            "loader_incompatible" => string.Format(Strings.Ai_BuildLoaderIncompatible,
+                lines.ElementAtOrDefault(1) ?? "", lines.ElementAtOrDefault(2) ?? "", lines.ElementAtOrDefault(3) ?? ""),
+            "inspection_missing" => Strings.Ai_BuildInspectionMissing,
+            "rejected" => Strings.Ai_BuildRejected,
+            "omitted_mods" => string.Format(Strings.Ai_BuildOmittedMods, string.Join(Environment.NewLine, lines.Skip(1))),
+            "api_unavailable" => Strings.Ai_BuildApiUnavailable,
             _ => Strings.Ai_BuildUnverifiedAdvice
         };
         return lines is ["target_verified", var version, ..]

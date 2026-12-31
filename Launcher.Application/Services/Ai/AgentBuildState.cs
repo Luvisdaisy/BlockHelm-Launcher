@@ -12,6 +12,11 @@ namespace Launcher.Application.Services.Ai;
 
 internal sealed class AgentBuildState(AgentTaskLifetime lifetime)
 {
+    internal string? PendingIssue { get; set; }
+    internal IReadOnlyList<PlannedMod> Retained { get; set; } = [];
+    internal string? InstanceRootHash { get; set; }
+    internal string[]? ExpectedInventory { get; set; }
+    internal InstanceInspectionReport? InspectionReport { get; set; }
     internal BuildRequest Request { get; } = new();
     internal MinecraftVersionInfo[]? Games { get; set; }
     internal Dictionary<(string Game, LoaderKind Loader), IReadOnlyList<LoaderVersionInfo>> Loaders { get; } = [];

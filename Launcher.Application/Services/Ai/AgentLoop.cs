@@ -14,7 +14,8 @@ namespace Launcher.Application.Services.Ai;
 
 public sealed class AgentLoop(
     ILlmClient client, IChatSessionStore store, IAgentToolRegistry registry,
-    AgentToolExecutor executor, BuildInstanceWorkflow builds, ILogger<AgentLoop> logger, RepairCoordinator? repairs = null) : IAgentLoop
+    AgentToolExecutor executor, BuildInstanceWorkflow builds, ILogger<AgentLoop> logger, RepairCoordinator? repairs = null,
+    IInstanceInspectionFormatter? inspectionFormatter = null) : IAgentLoop
 {
     // Enough for a complete search/version selection cycle for each mod, with bounded retries.
     internal const int MaximumSteps = 80;
@@ -53,7 +54,9 @@ public sealed class AgentLoop(
             else
             {
                 context.Build.Request.Read(session, prompt);
-                if (linkedInstance is null)
+                if (context.Build.Request.WantsCreation)
+                    context.Build.Retained = BuildPlanContinuity.Retained(session, prompt);
+                if (linkedInstance is null && !context.Build.Request.InspectBuild)
                     context.Build.Discovery.Restore(session);
             }
             for (var step = 0; step < MaximumSteps; step++)
@@ -66,6 +69,19 @@ public sealed class AgentLoop(
                     publish(new(AgentEventKind.MessageStart, user));
                     publish(new(AgentEventKind.MessageEnd, user, Session: session));
                     var request = context.Build.Request;
+                    if (request.InspectBuild)
+                    {
+                        await QueryAsync("list_instances", new { }).ConfigureAwait(false);
+                        if (BuildInspection.Select(session, context) is { } name)
+                            await QueryAsync("get_instance_mods", new { instanceName = name }).ConfigureAwait(false);
+                        var report = context.Build.InspectionReport;
+                        logger.LogInformation("AI inspection settled. ChatId={ChatId} HasPlan={HasPlan} Files={Files} Conflict={Conflict}",
+                            session.Id, report?.HasPlan, report?.Files.Length, report?.ConflictMod is not null);
+                        final = Finish(report is not null && inspectionFormatter is not null
+                            ? new(ChatPartKind.Text, ChatPartState.Done, inspectionFormatter.Format(report))
+                            : new(ChatPartKind.BuildStatus, ChatPartState.Done, "inspection_missing"));
+                        break;
+                    }
                     if (request.WantsCreation && linkedInstance is not null)
                     {
                         final = session.Next(ChatRole.Assistant,
@@ -84,6 +100,11 @@ public sealed class AgentLoop(
                             }).ConfigureAwait(false);
                         else if (request.AdviceOnly && request.NeedsMods)
                             await QueryAsync("get_mod_recommendations", new { }).ConfigureAwait(false);
+                        if (context.Build.PendingIssue is { } issue)
+                        {
+                            final = Finish(new(ChatPartKind.BuildStatus, ChatPartState.Done, issue));
+                            break;
+                        }
                         if (request.WantsCreation)
                             await QueryAsync("list_instances", new { }).ConfigureAwait(false);
                     }
@@ -129,6 +150,9 @@ public sealed class AgentLoop(
                     cancellationToken.ThrowIfCancellationRequested();
                     if (result.Parts[0].Error == ChatError.Audit)
                         throw new ChatException(ChatError.Audit);
+                    if (context.Build.Request.WantsCreation &&
+                        result.Parts[0].Tool is { Name: "create_instance", Stage: ToolStage.Rejected })
+                        context.Build.PendingIssue = "rejected";
                     if (result.Parts[0].Tool?.ErrorCode == "present_visible_plan_first"
                         && ++planRejections >= MaximumPlanRejections)
                     {
@@ -138,6 +162,11 @@ public sealed class AgentLoop(
                         logger.LogWarning("AI visible plan validation retries exhausted. ChatId={ChatId} Count={Count}",
                             session.Id, planRejections);
                     }
+                }
+                if (context.Build.PendingIssue == "rejected" && context.Build.Created is null)
+                {
+                    final = Finish(new(ChatPartKind.BuildStatus, ChatPartState.Done, "rejected"));
+                    break;
                 }
                 // Finish the model's batch under its original permissions before
                 // dispatching host steps. Never adopt a queued installation request.
@@ -209,6 +238,15 @@ public sealed class AgentLoop(
         async Task<ChatSession> AppendBuildMessageAsync(ChatMessage message) =>
             session = await CommitAsync(session, message).ConfigureAwait(false);
 
+        ChatMessage Finish(ChatPart part)
+        {
+            var answer = session.Next(ChatRole.Assistant, [part]);
+            publish(new(AgentEventKind.MessageStart, answer));
+            publish(new(AgentEventKind.MessageEnd, answer));
+            publish(new(AgentEventKind.TurnEnd));
+            return answer;
+        }
+
         async Task QueryAsync(string name, object args)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -253,7 +291,7 @@ public sealed class AgentLoop(
             while (calls.Count == 0 && !context.Closed && request.Correct(input, context.Build) is { } correction)
             {
                 logger.LogInformation("AI build correction. ChatId={ChatId} Reason={Reason} Attempt={Attempt}",
-                    session.Id, request.Blocker(context.Build), request.Corrections);
+                    session.Id, request.Blocker(context.Build).Split('\n')[0], request.Corrections);
                 text.Clear();
                 await ReadReplyAsync(correction).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();

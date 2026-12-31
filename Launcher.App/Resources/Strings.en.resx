@@ -797,7 +797,21 @@
   <data name="Ai_BuildApprovalMissing" xml:space="preserve"><value>Creation approval was not requested. No instance was created or mods installed this time. Generate a plan and request approval first.</value></data>
   <data name="Ai_BuildLinkedInstance" xml:space="preserve"><value>This task is linked to an instance. No new instance was created or mods installed this time. Unlink it before creating a new instance.</value></data>
   <data name="Ai_BuildUnverifiedAdvice" xml:space="preserve"><value>Tool evidence is insufficient. These suggestions are for reference only and should not be treated as verified versions.</value></data>
-  <data name="Ai_BuildTargetVerified" xml:space="preserve"><value>Only the target versions have been verified. Mod compatibility remains unverified. This does not mean installation has started.</value></data>
+  <data name="Ai_BuildTargetVerified" xml:space="preserve"><value>The target exists in the version catalog. Mod compatibility and installation results remain unverified.</value></data>
+  <data name="Ai_BuildLoaderIncompatible" xml:space="preserve"><value>The pinned loader version {0} is below the minimum {1} required by {2}. Installation has not started. Adjust the plan or explicitly agree to change the version.</value></data>
+  <data name="Ai_InspectLoaderConflict" xml:space="preserve"><value>Loader version {0} is below the minimum {1} required by installed mod {2}.</value></data>
+  <data name="Ai_BuildOmittedMods" xml:space="preserve"><value>The following mods were omitted without explicit exclusion. Review the plan. No instance was created this time.&#xA;{0}</value></data>
+  <data name="Ai_BuildApiUnavailable" xml:space="preserve"><value>Fabric API loader requirements could not be verified. Check the network and retry. The instance was not modified.</value></data>
+  <data name="Ai_BuildInspectionMissing" xml:space="preserve"><value>There is no unique target instance, or the instance could not be read. Please specify the instance to inspect.</value></data>
+  <data name="Ai_BuildRejected" xml:space="preserve"><value>Creation was rejected. No instance was created and no files were written.</value></data>
+  <data name="Ai_InspectTitle" xml:space="preserve"><value>Actual installed files ({0})</value></data>
+  <data name="Ai_InspectMissing" xml:space="preserve"><value>Missing</value></data>
+  <data name="Ai_InspectExtra" xml:space="preserve"><value>Extra</value></data>
+  <data name="Ai_InspectDuplicates" xml:space="preserve"><value>Duplicates</value></data>
+  <data name="Ai_InspectDisabled" xml:space="preserve"><value>Disabled</value></data>
+  <data name="Ai_InspectMatch" xml:space="preserve"><value>No differences found. Matching files do not guarantee the game can start.</value></data>
+  <data name="Ai_InspectNoPlan" xml:space="preserve"><value>No plan is available for comparison.</value></data>
+  <data name="Ai_InspectNoFiles" xml:space="preserve"><value>No mods found.</value></data>
   <data name="Ai_VerifiedFiles" xml:space="preserve"><value>Installation verified. The instance and its enabled mod files are listed below.</value></data>
   <data name="Ai_ReadVersions" xml:space="preserve"><value>Resolve target versions</value></data>
   <data name="Ai_ListMinecraftVersions" xml:space="preserve"><value>List Minecraft versions</value></data>

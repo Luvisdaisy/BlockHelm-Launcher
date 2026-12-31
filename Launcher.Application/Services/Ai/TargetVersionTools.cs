@@ -12,7 +12,7 @@ namespace Launcher.Application.Services.Ai;
 // The tools are singletons. Keep catalog snapshots on the turn so discovery, paging and
 // resolution use the same data without sharing a user's settings or choices across runs.
 public sealed class TargetVersionCatalog(IGameVersionService versions, IEnumerable<ILoaderProvider> loaders,
-    IModrinthService modrinth, ISettingsService settings)
+    IModrinthService modrinth, ISettingsService settings, IFabricLoaderRequirements? requirements = null)
 {
     private readonly Dictionary<string, ILoaderProvider> providers = loaders.Where(p => p.IsImplemented)
         .ToDictionary(p => p.Kind.ToString().ToLowerInvariant(), StringComparer.Ordinal);
@@ -49,6 +49,63 @@ public sealed class TargetVersionCatalog(IGameVersionService versions, IEnumerab
         var apis = await modrinth.GetFabricApiVersionsAsync(game, ct);
         return context.Build.FabricApis[game] = apis.Where(api => !string.IsNullOrWhiteSpace(api.VersionId)
             && !string.IsNullOrWhiteSpace(api.VersionNumber)).ToArray();
+    }
+
+    internal async Task<string?> ValidateAsync(ResolvedTarget target, CancellationToken ct)
+    {
+        if (requirements is null || target.LoaderKind != LoaderKind.Fabric || target.Api is null)
+            return null;
+        var minimum = await requirements.GetApiMinimumAsync(target.Minecraft, target.Api.VersionId, ct);
+        if (!TryCompareLoader(target.LoaderVersion, minimum, out var comparison))
+            return "api_unavailable";
+        return comparison >= 0 ? null : $"loader_incompatible\n{target.LoaderVersion}\n{minimum}\nFabric API";
+    }
+
+    internal static bool TryCompareLoader(string? actual, string? minimum, out int comparison)
+    {
+        comparison = 0;
+        if (!Parse(actual, out var a, out var ap) || !Parse(minimum, out var b, out var bp))
+            return false;
+        comparison = a!.CompareTo(b);
+        if (comparison != 0 || ap == bp)
+            return true;
+        if (ap is null || bp is null)
+        {
+            comparison = ap is null ? 1 : -1;
+            return true;
+        }
+        var left = ap.Split('.');
+        var right = bp.Split('.');
+        for (var i = 0; i < Math.Min(left.Length, right.Length); i++)
+        {
+            var ln = left[i].All(char.IsAsciiDigit);
+            var rn = right[i].All(char.IsAsciiDigit);
+            comparison = ln && rn
+                ? left[i].Length != right[i].Length ? left[i].Length.CompareTo(right[i].Length)
+                    : string.CompareOrdinal(left[i], right[i])
+                : ln != rn ? (ln ? -1 : 1) : string.CompareOrdinal(left[i], right[i]);
+            if (comparison != 0)
+                return true;
+        }
+        comparison = left.Length.CompareTo(right.Length);
+        return true;
+
+        static bool Parse(string? value, out Version? core, out string? prerelease)
+        {
+            core = null;
+            prerelease = null;
+            if (string.IsNullOrWhiteSpace(value))
+                return false;
+            var parts = value.Split('+', 2)[0].Split('-', 2);
+            if (!Version.TryParse(parts[0], out var parsed))
+                return false;
+            prerelease = parts.Length == 2 ? parts[1] : null;
+            if (prerelease is not null && prerelease.Split('.').Any(p => p.Length == 0 ||
+                    p.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '-')))
+                return false;
+            core = new Version(parsed.Major, parsed.Minor, Math.Max(0, parsed.Build), Math.Max(0, parsed.Revision));
+            return true;
+        }
     }
 
     internal static ToolResult UnknownGame(MinecraftVersionInfo[] games, string? requested)
@@ -195,9 +252,34 @@ public sealed class ResolveTargetVersionsTool(TargetVersionCatalog catalog)
                     apis.Take(8).Select(a => new { a.VersionId, a.VersionNumber, a.IsStable }),
                     new { minecraftVersion = game, loader = "fabric", loaderVersion = loader?.Version,
                         fabricApiVersion = apis.FirstOrDefault(a => a.IsStable)?.VersionId ?? apis.FirstOrDefault()?.VersionId });
+
+            // Only the default may fall back. Exact API and loader pins remain unchanged.
+            var candidates = stable ? apis.Where(a => a.IsStable).Take(5) : new[] { api }.AsEnumerable();
+            string? issue = null;
+            var found = false;
+            foreach (var candidate in candidates)
+            {
+                var candidateIssue = await catalog.ValidateAsync(new("", game, provider.Kind, loader?.Version, candidate),
+                    cancellationToken);
+                if (candidateIssue is null)
+                {
+                    api = candidate;
+                    found = true;
+                    break;
+                }
+                if (issue is null || issue == "api_unavailable")
+                    issue = candidateIssue;
+            }
+            if (!found)
+            {
+                context.Build.PendingIssue = issue ?? "api_unavailable";
+                return ToolResult.FailureWithDetails(context.Build.PendingIssue.Split('\n')[0],
+                    new { issue = context.Build.PendingIssue, minecraftVersion = game, loaderVersion = loader?.Version });
+            }
         }
 
         var target = context.Build.Discovery.Activate(game, provider.Kind, loader?.Version, api);
+        context.Build.PendingIssue = null;
         return ToolResult.Success(target.Details);
     }
 }

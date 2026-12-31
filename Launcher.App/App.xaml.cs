@@ -159,6 +159,7 @@ public partial class App : System.Windows.Application
             services.AddSingleton<AgentLaunchScope>();
             services.AddSingleton<IRepairBoundary, RepairBoundary>();
             services.AddSingleton<IRepairReportFormatter, RepairReportFormatter>();
+            services.AddSingleton<IInstanceInspectionFormatter, InstanceInspectionFormatter>();
             services.AddSingleton<RepairCoordinator>();
             services.AddSingleton<IAgentTool, DisableRepairModTool>();
             services.AddSingleton<IAgentTool, RemoveRepairModTool>();

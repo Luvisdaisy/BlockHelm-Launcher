@@ -51,6 +51,11 @@ public sealed class InstancePlanService(TargetVersionCatalog targets, IResourceC
 
         if (discovery.RestoredTarget)
             await ValidateTargetAsync(context, target, ct);
+        if (await targets.ValidateAsync(target, ct) is { } issue)
+        {
+            context.Build.PendingIssue = issue;
+            throw new ToolException(issue.Split('\n')[0]);
+        }
         var planned = new List<ModChoice>();
         foreach (var id in ids)
             planned.Add(await ChoiceAsync(context, target, id, ct));
@@ -80,6 +85,17 @@ public sealed class InstancePlanService(TargetVersionCatalog targets, IResourceC
         if (matches && write)
             build.Validate(draft!, target);
         context.Build.Request.CheckPlan(build.Snapshot);
+        var omitted = context.Build.Retained.Where(m => !planned.Any(c => c.Project.ProjectId == m.ProjectId)).ToArray();
+        if (omitted.Length > 0)
+        {
+            context.Build.PendingIssue = "omitted_mods\n" + string.Join(", ", omitted.Select(m => m.Title));
+            throw new ToolException("omitted_mods", new
+            {
+                missing = omitted.Select(m => new { m.ProjectId, m.Title }),
+                recovery = "Verify the missing projects with get_mod_versions and include them in the revised plan."
+            });
+        }
+        context.Build.PendingIssue = null;
         context.Build.Prepared = build;
         discovery.Draft = build.Snapshot;
         return build.Preview();

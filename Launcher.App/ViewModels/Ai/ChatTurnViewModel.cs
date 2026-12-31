@@ -97,12 +97,11 @@ public sealed partial class ChatTurnViewModel : ChatMessageViewModel
         // Host status can follow the model's final text in the same message.
         // Keep it visible after collapsing the process, including on session replay.
         var buildStatuses = Parts.Where(p => p.Kind == ChatPartKind.BuildStatus).ToArray();
-        notices.AddRange(buildStatuses.Select(p => p.Text).Where(text => text.Length > 0).Distinct());
+        notices.AddRange(buildStatuses.Where(p => p != reply).Select(p => p.Text).Where(text => text.Length > 0).Distinct());
         if (reply is not null)
         {
             reply.Flush();
-            if (reply.Kind != ChatPartKind.BuildStatus)
-                Conclusion = reply.Text;
+            Conclusion = reply.Text;
             if (reply.State != ChatPartState.Pending && reply.Status.Length > 0)
                 notices.Add(reply.Status);
             Parts.Remove(reply);

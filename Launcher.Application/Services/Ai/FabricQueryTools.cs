@@ -83,6 +83,7 @@ public sealed class ListInstancesTool(IGameInstanceService instances, ISettingsS
                 instance.LoaderVersion, modCount = installed.Count
             });
         }
+        context.Build.InstanceRootHash = PreparedBuild.Digest(prefs.MinecraftDirectory);
         context.Instances = list;
         return ToolResult.Success(new { instances = items });
     }
@@ -313,7 +314,8 @@ public sealed class ModVersionsTool(IResourceCatalogService catalog)
     }
 }
 
-public sealed class InstanceModsTool(IGameInstanceService instances, ISettingsService settings, IModService mods)
+public sealed class InstanceModsTool(IGameInstanceService instances, ISettingsService settings, IModService mods,
+    IFabricLoaderRequirements? requirements = null)
     : AgentTool("get_instance_mods", "List installed mod files and enabled flags. Verify the new instance after all installs.",
         false, Text("instanceName"))
 {
@@ -330,6 +332,13 @@ public sealed class InstanceModsTool(IGameInstanceService instances, ISettingsSe
 
         await EnsureCurrentAsync(instances, settings, instance, cancellationToken);
         var installed = await mods.GetModsAsync(instance, cancellationToken);
+        if (context.Build.Request.InspectBuild || context.Build.Created is not null)
+        {
+            var report = BuildInspection.Compare(context.Build, instance, installed, requirements, cancellationToken);
+            if (context.Build.Created is not null && report.ConflictMod is not null)
+                throw new ToolException("loader_incompatible", new { report.Loader, report.Minimum, report.ConflictMod });
+            context.Build.InspectionReport = report;
+        }
         if (context.Build.Created is not null)
         {
             context.Build.RequireGrant(await settings.LoadAsync(cancellationToken));

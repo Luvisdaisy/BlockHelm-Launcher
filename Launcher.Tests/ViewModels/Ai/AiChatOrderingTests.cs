@@ -19,9 +19,37 @@ public sealed class AiChatOrderingTests
         var final = (advice ? Message(ChatRole.Assistant, Text("Alpha"), status) :
             Message(ChatRole.Assistant, status)) with { IsFinal = true };
         var turn = Assert.IsType<ChatTurnViewModel>(AiChatViewModel.Arrange([final]).Single());
-        Assert.Equal(advice ? "Alpha" : "", turn.Conclusion);
+        Assert.Equal(advice ? "Alpha" : Strings.Ai_BuildApprovalMissing, turn.Conclusion);
         Assert.Equal(advice ? Strings.Ai_BuildTargetVerified + Environment.NewLine + "Minecraft 1.20.1 · Fabric 0.16.0" :
-            Strings.Ai_BuildApprovalMissing, turn.Notice);
+            "", turn.Notice);
+    }
+
+    [Theory]
+    [InlineData("loader_incompatible\n0.14\n0.16\nSodium")]
+    [InlineData("inspection_missing")]
+    [InlineData("rejected")]
+    [InlineData("omitted_mods\nSodium\nLithium")]
+    [InlineData("api_unavailable")]
+    public void StandaloneBuildStatusIsTheConclusionInLiveAndHistory(string status)
+    {
+        var final = Message(ChatRole.Assistant, new ChatPart(ChatPartKind.BuildStatus, ChatPartState.Done, status))
+            with { IsFinal = true };
+        var live = new ChatTurnViewModel(live: true);
+        live.Project(final);
+        live.Settle(ChatError.None);
+        var history = Assert.IsType<ChatTurnViewModel>(AiChatViewModel.Arrange([final]).Single());
+        var expected = status.Split('\n')[0] switch
+        {
+            "loader_incompatible" => string.Format(Strings.Ai_BuildLoaderIncompatible, "0.14", "0.16", "Sodium"),
+            "inspection_missing" => Strings.Ai_BuildInspectionMissing,
+            "rejected" => Strings.Ai_BuildRejected,
+            "omitted_mods" => string.Format(Strings.Ai_BuildOmittedMods, "Sodium" + Environment.NewLine + "Lithium"),
+            _ => Strings.Ai_BuildApiUnavailable
+        };
+        Assert.Equal(expected, live.Conclusion);
+        Assert.Equal(expected, history.Conclusion);
+        Assert.Empty(live.Notice);
+        Assert.Empty(history.Notice);
     }
 
     [Theory]

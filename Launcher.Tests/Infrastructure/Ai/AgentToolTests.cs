@@ -740,6 +740,26 @@ public sealed partial class AgentToolTests : TestTempDirectory
         Assert.Empty(Approvals);
     }
 
+    [Fact]
+    public async Task RepeatedReadOnlyCheckAfterBuildProvidesInventoryWithoutApproval()
+    {
+        Prepare();
+        var saved = await RunAsync(_ => ApprovalDecision.Once);
+        for (var i = 0; i < 2; i++)
+        {
+            var before = Results.Count();
+            saved = await RunAsync(_ => throw new InvalidOperationException(), history: saved,
+                prompt: "帮我检查一下刚刚创建的实例，列出实际安装的模组，看看和最终确认的方案有没有差异。只检查，不要修改。");
+            Assert.Equal(["list_instances", "get_instance_mods"], Results.Skip(before).Select(r => r.Name));
+            var final = Assert.Single(saved.Messages[^1].Parts);
+            Assert.Equal(ChatPartKind.Text, final.Kind);
+            Assert.Contains("Fresh", final.Text);
+            Assert.Contains("library", final.Text);
+            Assert.Contains("automatic", final.Text);
+            Assert.Contains(Launcher.App.Resources.Strings.Ai_InspectExtra, final.Text);
+        }
+    }
+
     private void Prepare(string plan = Plan, string version = "a", bool separatePlan = false, bool queueUntrustedCalls = false)
     {
         script.Call("resolve_target_versions", new { });
@@ -802,7 +822,7 @@ public sealed partial class AgentToolTests : TestTempDirectory
             NullLogger<AgentToolExecutor>.Instance, repairs);
         var loop = new AgentLoop(client, History, registry, executor,
             new BuildInstanceWorkflow(executor, registry, NullLogger<BuildInstanceWorkflow>.Instance),
-            NullLogger<AgentLoop>.Instance, repairs);
+            NullLogger<AgentLoop>.Instance, repairs, new Launcher.App.ViewModels.Ai.InstanceInspectionFormatter());
         using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         host.Launched = onLaunch is null ? null : () => onLaunch(cancel);
         var session = history ?? ChatSession.Create();

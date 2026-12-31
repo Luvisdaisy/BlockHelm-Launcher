@@ -35,7 +35,7 @@ namespace Launcher.Infrastructure.Modrinth;
 /// <summary>
 /// 提供 Modrinth Mod 搜索与兼容版本安装，并封装 Fabric API/Quilt 标准库快捷流程。
 /// </summary>
-public sealed class ModrinthService : IModrinthService
+public sealed partial class ModrinthService : IModrinthService
 {
     // 兼容性始终同时约束 Minecraft 版本和 Loader，不能只按项目最新版本安装。
     private const string BaseUrl = "https://api.modrinth.com/v2";

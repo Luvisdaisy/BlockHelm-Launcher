@@ -158,12 +158,14 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IModpackWorkspaceCleanupService, ModpackWorkspaceCleanupService>();
         services.AddSingleton<ILocalResourcePackService, LocalResourcePackService>();
         services.AddSingleton<ILocalShaderPackService, LocalShaderPackService>();
-        services.AddSingleton<IModrinthService>(serviceProvider => new ModrinthService(
+        services.AddSingleton<ModrinthService>(serviceProvider => new ModrinthService(
             MinecraftHttpClientFactory.CreateTransportClient(),
             serviceProvider.GetService<ILogger<ModrinthService>>(),
             serviceProvider.GetService<ISettingsService>(),
             serviceProvider.GetService<IDownloadSpeedLimitState>(),
             serviceProvider.GetService<IImportConcurrencyLimiter>()));
+        services.AddSingleton<IModrinthService>(serviceProvider => serviceProvider.GetRequiredService<ModrinthService>());
+        services.AddSingleton<IFabricLoaderRequirements>(serviceProvider => serviceProvider.GetRequiredService<ModrinthService>());
         services.AddSingleton<ResourceCatalogService>();
         services.AddSingleton<LegacyProjectIconCacheCleanup>();
         services.AddSingleton(serviceProvider => serviceProvider.GetRequiredService<ResourceCatalogService>().ThumbnailCache);

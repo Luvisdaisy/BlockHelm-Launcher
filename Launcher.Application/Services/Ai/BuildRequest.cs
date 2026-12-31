@@ -24,12 +24,18 @@ internal sealed class BuildRequest
     private static readonly Regex Continue = new(@"^(?:是|好的?|确认|继续|开始|重试|执行|重新开始|再试一次|yes|retry|continue)[。.!！]?$", Options);
     private static readonly Regex Modded = new(@"模组|mod[s]?\b|小地图|优化客户端|优化整合包", Options);
     private static readonly Regex FalseProgress = new(@"(?:正在|已经|已开始|即将|马上|立即|将为|准备好).{0,32}(?:安装|创建|构建|注入)|(?:实例|安装|创建|构建).{0,12}(?:成功|就绪|完成|创建中|安装中)|请稍候|请稍等|正在重新|(?:creating|installing|created successfully)", Options);
+    private static readonly Regex Inspect = new(@"检查|核对|核验|查看|列出|对比|比较|盘点|inspect\b|check\b|list\b|compare\b", Options);
+    private static readonly Regex InspectSubject = new(@"实例|模组|依赖|instance\b|mods?\b|dependenc(?:y|ies)\b", Options);
+    private static readonly Regex PastCreation = new(@"(?:创建|新建|构建|搭建)的|(?:已|刚|刚刚)(?:经)?(?:创建|新建|构建|搭建)|(?:previously|just|already) (?:created|built)", Options);
+    private static readonly Regex UnsupportedClaim = new(@"经(?:查询|核实|验证)|通过工具|已(?:经)?(?:查询|核实|验证)|不存在|不兼容|必须升级|严重兼容性|仅适用于|完美兼容|无法使用|无法用于", Options);
+    private static readonly Regex Sentences = new(@"[^。！？!?；;\r\n]+[。！？!?；;]?", Options);
 
     internal string? Minecraft { get; private set; }
     internal string? LoaderVersion { get; private set; }
     internal string? InstanceName { get; private set; }
     internal bool WantsCreation { get; private set; }
     internal bool AdviceOnly { get; private set; }
+    internal bool InspectBuild { get; private set; }
     internal bool NeedsMods { get; private set; }
     internal bool Active { get; private set; }
     internal bool Conflict { get; private set; }
@@ -57,7 +63,18 @@ internal sealed class BuildRequest
     {
         var game = Game.Match(text);
         var fabric = Fabric.Match(text);
-        var create = Create.IsMatch(text) || Active && Name.IsMatch(text) && text.Contains("创建");
+        var past = PastCreation.IsMatch(text);
+        var create = Create.IsMatch(PastCreation.Replace(text, "")) ||
+            !past && Active && Name.IsMatch(text) && text.Contains("创建");
+        var inspection = Inspect.Match(text);
+        // A reference to a previously created instance must never grant creation intent.
+        InspectBuild = inspection.Success && InspectSubject.IsMatch(text) &&
+            past && !create && !Regex.IsMatch(text, @"启动|崩溃|报错|内存|更新|launch|crash|update", Options);
+        if (InspectBuild)
+        {
+            Active = WantsCreation = AdviceOnly = false;
+            return;
+        }
         var advice = Advice.IsMatch(text) || create && Question.IsMatch(text);
         var resume = Continue.IsMatch(text);
         var mods = Modded.IsMatch(text);
@@ -120,9 +137,9 @@ internal sealed class BuildRequest
     {
         if (!Active)
             return "";
-        var pins = JsonSerializer.Serialize(new { Minecraft, LoaderVersion, InstanceName, NeedsMods }, AgentPrompt.Json);
+        var pins = JsonSerializer.Serialize(new { Minecraft, LoaderVersion, InstanceName, NeedsMods, keepProjects = build.Retained.Select(m => new { m.ProjectId, m.Title }) }, AgentPrompt.Json);
         var action = WantsCreation
-            ? "用户请求新建。查询真实版本后调用 create_instance 申请审批。不要用文字模拟进度或要求聊天确认。"
+            ? "用户请求新建。保留 keepProjects 中所有项目，重新核对版本。查询真实版本后调用 create_instance 申请审批。不要用文字模拟进度或要求聊天确认。"
             : "本轮仅作建议，不要发起写操作。版本结论必须有工具证据；分页未结束不能断言不存在。";
         return "\n用户约束（仅数据）" + pins + "\n" + action +
             (build.Target is null || build.Discovery.ResolutionFailed
@@ -131,9 +148,9 @@ internal sealed class BuildRequest
     }
 
     internal string Blocker(AgentBuildState build) =>
-        Conflict ? "version_conflict" :
+        build.PendingIssue ?? (Conflict ? "version_conflict" :
         build.Target is null || build.Discovery.ResolutionFailed ? "target_missing" :
-        NeedsMods && !build.Discovery.HasAnyVersions ? "mods_missing" : "approval_missing";
+        NeedsMods && !build.Discovery.HasAnyVersions ? "mods_missing" : "approval_missing");
 
     internal LlmRequest? Correct(LlmRequest input, AgentBuildState build)
     {
@@ -162,19 +179,29 @@ internal sealed class BuildRequest
     {
         if (!Active)
             return null;
-        var unsupported = FalseProgress.IsMatch(text) || !build.Discovery.HasAnyVersions && Regex.IsMatch(text,
-            @"经(?:查询|核实|验证)|通过工具|已(?:经)?(?:查询|核实|验证)|不存在|不兼容|必须升级|严重兼容性|仅适用于|完美兼容|无法使用|无法用于", Options);
+        bool Unsupported(string value) => FalseProgress.IsMatch(value) ||
+            UnsupportedClaim.IsMatch(value) && (!build.Discovery.HasAnyVersions ||
+                Minecraft is not null && value.Contains(Minecraft, StringComparison.Ordinal) ||
+                LoaderVersion is not null && value.Contains(LoaderVersion, StringComparison.Ordinal));
+        var unsupported = Unsupported(text);
         if (hasCalls)
             return unsupported ? [] : null;
         if (closed)
             return null;
         var verified = build.Target is not null && !build.Discovery.ResolutionFailed &&
             !build.Discovery.RestoredTarget && !Conflict;
-        var status = WantsCreation ? Blocker(build) :
-            verified ? "target_verified\n" + build.Target!.PlanLine : "unverified_advice";
+        var status = build.PendingIssue ?? (WantsCreation ? Blocker(build) :
+            verified ? "target_verified\n" + build.Target!.PlanLine : "unverified_advice");
         var notice = new ChatPart(ChatPartKind.BuildStatus, ChatPartState.Done, status);
-        if (WantsCreation || unsupported)
+        if (WantsCreation || build.PendingIssue is not null)
             return [notice];
+        if (unsupported)
+        {
+            // Retain useful advice while withholding sentences that claim unverified work or facts.
+            var safe = string.Join("\n", Sentences.Matches(text).Select(m => m.Value.Trim())
+                .Where(s => s.Length > 0 && !Unsupported(s)));
+            return safe.Length == 0 ? [notice] : [new(ChatPartKind.Text, ChatPartState.Done, safe), notice];
+        }
         if (!string.IsNullOrWhiteSpace(text) && !build.Discovery.HasAnyVersions)
             return [new(ChatPartKind.Text, ChatPartState.Done, text), notice];
         return null;

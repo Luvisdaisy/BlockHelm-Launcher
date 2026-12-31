@@ -797,7 +797,21 @@
   <data name="Ai_BuildApprovalMissing" xml:space="preserve"><value>尚未申請建立核准，本次未建立實例或安裝模組。請先產生方案並申請核准。</value></data>
   <data name="Ai_BuildLinkedInstance" xml:space="preserve"><value>目前任務已關聯實例，本次未建立新實例或安裝模組。請先取消關聯，再建立新實例。</value></data>
   <data name="Ai_BuildUnverifiedAdvice" xml:space="preserve"><value>工具證據不足，這些建議僅供參考，不能視為已核實的版本。</value></data>
-  <data name="Ai_BuildTargetVerified" xml:space="preserve"><value>僅目標版本已核實，模組相容性尚未核實。此狀態不代表已開始安裝。</value></data>
+  <data name="Ai_BuildTargetVerified" xml:space="preserve"><value>版本目錄中存在此目標。模組相容性和安裝結果尚未驗證。</value></data>
+  <data name="Ai_BuildLoaderIncompatible" xml:space="preserve"><value>固定的載入器版本 {0} 低於模組 {2} 所需的最低版本 {1}。尚未開始安裝，請調整方案或明確同意變更版本。</value></data>
+  <data name="Ai_InspectLoaderConflict" xml:space="preserve"><value>載入器版本 {0} 低於已安裝模組 {2} 所需的最低版本 {1}。</value></data>
+  <data name="Ai_BuildOmittedMods" xml:space="preserve"><value>方案中缺少以下模組，且未明確排除。請檢查方案，本次未建立實例。&#xA;{0}</value></data>
+  <data name="Ai_BuildApiUnavailable" xml:space="preserve"><value>無法驗證 Fabric API 的載入器版本要求。請檢查網路後重試，實例未修改。</value></data>
+  <data name="Ai_BuildInspectionMissing" xml:space="preserve"><value>沒有唯一的目標實例，或無法讀取實例。請指明要檢查的實例。</value></data>
+  <data name="Ai_BuildRejected" xml:space="preserve"><value>已拒絕建立。未建立實例，也未寫入任何檔案。</value></data>
+  <data name="Ai_InspectTitle" xml:space="preserve"><value>實際安裝清單（{0}）</value></data>
+  <data name="Ai_InspectMissing" xml:space="preserve"><value>缺少</value></data>
+  <data name="Ai_InspectExtra" xml:space="preserve"><value>額外</value></data>
+  <data name="Ai_InspectDuplicates" xml:space="preserve"><value>重複</value></data>
+  <data name="Ai_InspectDisabled" xml:space="preserve"><value>已停用</value></data>
+  <data name="Ai_InspectMatch" xml:space="preserve"><value>沒有發現差異。檔案一致不保證遊戲能夠啟動。</value></data>
+  <data name="Ai_InspectNoPlan" xml:space="preserve"><value>沒有可供比對的方案。</value></data>
+  <data name="Ai_InspectNoFiles" xml:space="preserve"><value>未找到模組。</value></data>
   <data name="Ai_VerifiedFiles" xml:space="preserve"><value>安裝已驗證。實例與已啟用的模組檔案如下</value></data>
   <data name="Ai_ReadVersions" xml:space="preserve"><value>解析目標版本</value></data>
   <data name="Ai_ListMinecraftVersions" xml:space="preserve"><value>查詢 Minecraft 版本</value></data>
