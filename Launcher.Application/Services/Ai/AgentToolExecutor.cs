@@ -102,6 +102,9 @@ public sealed class AgentToolExecutor(IAgentToolRegistry registry, IAgentAuditLo
             using var document = JsonDocument.Parse(request.Arguments);
             var args = document.RootElement;
             ValidateArguments(args, tool.Parameters);
+            if (context.Build.RecoveringVersions && request.Name == "resolve_target_versions" &&
+                args.TryGetProperty("fabricApiVersion", out var api) && api.GetString() != "latest_stable")
+                throw new ToolException("continue_default_search_only");
             context.Build.Request.CheckArguments(request.Name, args);
             if (context.LinkedInstance is { } linked && args.TryGetProperty("instanceName", out var name) &&
                 name.GetString() != linked.InstanceName)
@@ -236,6 +239,8 @@ public sealed class AgentToolExecutor(IAgentToolRegistry registry, IAgentAuditLo
             else
                 context.Build.Request.Resolved();
         }
+        if (request.Name == "get_mod_recommendations" && result.ErrorCode is null)
+            context.Build.RecommendationsLoaded = true;
 
         var stage = result.ErrorCode switch
         {

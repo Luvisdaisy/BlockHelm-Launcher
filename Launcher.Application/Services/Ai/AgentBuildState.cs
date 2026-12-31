@@ -13,6 +13,12 @@ namespace Launcher.Application.Services.Ai;
 internal sealed class AgentBuildState(AgentTaskLifetime lifetime)
 {
     internal string? PendingIssue { get; set; }
+    internal string? SearchCheckpoint { get; set; }
+    internal bool RecommendationsLoaded { get; set; }
+    internal bool RecoveringVersions => PendingIssue?.Split('\n')[0] is
+        "api_search_pending" or "loader_incompatible" or "api_unavailable";
+    internal int RecoverySteps { get; set; }
+    internal const int MaxRecoverySteps = 2;
     internal IReadOnlyList<PlannedMod> Retained { get; set; } = [];
     internal string? InstanceRootHash { get; set; }
     internal string[]? ExpectedInventory { get; set; }

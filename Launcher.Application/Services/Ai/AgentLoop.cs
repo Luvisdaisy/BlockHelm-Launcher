@@ -54,6 +54,10 @@ public sealed class AgentLoop(
             else
             {
                 context.Build.Request.Read(session, prompt);
+                if (context.Build.Request.HasPins && session.Messages.LastOrDefault() is
+                    { Role: ChatRole.Assistant, IsFinal: true } previous)
+                    context.Build.SearchCheckpoint = previous.Parts.FirstOrDefault(p => p.Kind == ChatPartKind.BuildStatus &&
+                        p.Text.StartsWith("api_search_pending\n", StringComparison.Ordinal))?.Text;
                 if (context.Build.Request.WantsCreation)
                     context.Build.Retained = BuildPlanContinuity.Retained(session, prompt);
                 if (linkedInstance is null && !context.Build.Request.InspectBuild)
@@ -96,24 +100,37 @@ public sealed class AgentLoop(
                         if (request.HasPins)
                             await QueryAsync("resolve_target_versions", new
                             {
-                                minecraftVersion = request.Minecraft, loader = "fabric", loaderVersion = request.LoaderVersion
+                                minecraftVersion = request.Minecraft, loader = "fabric", loaderVersion = request.LoaderVersion,
+                                fabricApiVersion = request.Constraints.FabricApiRequired == false ? "none" :
+                                    context.Build.SearchCheckpoint is not null ||
+                                    request.Constraints.FabricApiRequired == true && context.Build.Target?.Api is null
+                                        ? "latest_stable" : null
                             }).ConfigureAwait(false);
                         else if (request.AdviceOnly && request.NeedsMods)
                             await QueryAsync("get_mod_recommendations", new { }).ConfigureAwait(false);
-                        if (context.Build.PendingIssue is { } issue)
-                        {
-                            final = Finish(new(ChatPartKind.BuildStatus, ChatPartState.Done, issue));
-                            break;
-                        }
-                        if (request.WantsCreation)
+                        if (request.WantsCreation && !context.Build.RecoveringVersions)
                             await QueryAsync("list_instances", new { }).ConfigureAwait(false);
                     }
                 }
 
+                var recovering = context.Build.RecoveringVersions;
+                if (recovering)
+                    logger.LogInformation("AI version recovery. ChatId={ChatId} Reason={Reason} Steps={Steps}",
+                        session.Id, context.Build.PendingIssue!.Split('\n')[0], context.Build.RecoverySteps);
                 var (reply, advertised) = await GenerateAsync(session, context, configuration, publish, cancellationToken)
                     .ConfigureAwait(false);
                 var calls = reply.Parts.Where(p => p.Kind == ChatPartKind.ToolCall).ToArray();
                 error = reply.Parts[0].Error;
+                if (recovering && (error is ChatError.Network or ChatError.InvalidResponse or ChatError.ReasoningOnly ||
+                    calls.Length != 0 && context.Build.RecoverySteps >= AgentBuildState.MaxRecoverySteps))
+                {
+                    // Preserve the trusted result even when the model cannot explain it or keeps calling disabled tools.
+                    logger.LogWarning("AI version recovery fallback. ChatId={ChatId} Error={Error} Steps={Steps}",
+                        session.Id, error, context.Build.RecoverySteps);
+                    error = ChatError.None;
+                    calls = [];
+                    reply = reply with { Parts = [new(ChatPartKind.BuildStatus, ChatPartState.Done, context.Build.PendingIssue!)] };
+                }
                 if (context.ToolsDisabled && calls.Length > 0 && ++disabledReplies > 2)
                 {
                     calls = [];
@@ -124,11 +141,11 @@ public sealed class AgentLoop(
                 // Some models emit the plan as a complete text answer, then need a separate
                 // generation to request the approval card. Never infer a tool call from text.
                 var followUp = calls.Length == 0 && error == ChatError.None && !context.Closed
-                    && !context.Build.Request.Active
+                    && !context.Build.Request.Active && !recovering
                     && !context.LaunchState.InLaunchFlow && context.Inspection is null && !context.Build.PlanFollowUp && context.Build.Created is null && !context.Build.Discovery.ResolutionFailed
                     && context.Build.Prepared is null
                     && context.Build.HasVersions(reply.Parts[0].Text);
-                if (context.Build.Created is null && error == ChatError.None)
+                if (!recovering && context.Build.Created is null && error == ChatError.None)
                     context.Build.RecordPlan(reply.Parts[0].Text);
                 if (calls.Length == 0 && !followUp)
                 {
@@ -167,6 +184,13 @@ public sealed class AgentLoop(
                 {
                     final = Finish(new(ChatPartKind.BuildStatus, ChatPartState.Done, "rejected"));
                     break;
+                }
+                if (recovering)
+                {
+                    context.Build.RecoverySteps++;
+                    if (!context.Build.RecoveringVersions && context.Build.Request.WantsCreation &&
+                        context.Instances is null && !context.Closed)
+                        await QueryAsync("list_instances", new { }).ConfigureAwait(false);
                 }
                 // Finish the model's batch under its original permissions before
                 // dispatching host steps. Never adopt a queued installation request.
@@ -278,6 +302,7 @@ public sealed class AgentLoop(
         IReadOnlyList<AgentToolDefinition> advertised = [];
         var request = context.Build.Request;
         var thinking = false;
+        var redundantRecommendation = false;
         var error = ChatError.None;
         try
         {
@@ -285,10 +310,19 @@ public sealed class AgentLoop(
             var input = AgentPrompt.Build(session, context, registry.Definitions);
             reply = reply with { Parts = [reply.Parts[0] with { State = ChatPartState.Streaming }] };
             await ReadReplyAsync(input).ConfigureAwait(false);
+            if (redundantRecommendation && calls.Count == 0 && text.Length == 0)
+            {
+                logger.LogDebug("AI reused recommendations. ChatId={ChatId}", session.Id);
+                await ReadReplyAsync(input with
+                {
+                    SystemPrompt = input.SystemPrompt + "\n本轮已有模组推荐工具结果，直接使用该结果，不要重复查询。"
+                }).ConfigureAwait(false);
+            }
             cancellationToken.ThrowIfCancellationRequested();
             // Hold planning prose until it can be checked against actual tool events.
             // A correction is a new generation, never a synthetic write or consent.
-            while (calls.Count == 0 && !context.Closed && request.Correct(input, context.Build) is { } correction)
+            while (calls.Count == 0 && !context.Closed &&
+                request.Correct(input, context.Build) is { } correction)
             {
                 logger.LogInformation("AI build correction. ChatId={ChatId} Reason={Reason} Attempt={Attempt}",
                     session.Id, request.Blocker(context.Build).Split('\n')[0], request.Corrections);
@@ -341,6 +375,19 @@ public sealed class AgentLoop(
                 }
                 if (delta.Call is { } call)
                 {
+                    // This tool has no arguments and returns a static catalog. Do not dispatch or
+                    // persist a duplicate call that would require an extra protocol result.
+                    if (call.Name == "get_mod_recommendations" &&
+                        (context.Build.RecommendationsLoaded || calls.Any(p => p.Tool?.Name == call.Name)))
+                    {
+                        redundantRecommendation = true;
+                        continue;
+                    }
+                    // Each continuation depends on the previous page. A parallel batch cannot
+                    // authorize more pages before seeing the first result.
+                    if (context.Build.RecoveringVersions && call.Name == "resolve_target_versions" &&
+                        calls.Any(p => p.Tool?.Name == call.Name))
+                        continue;
                     var requiresApproval = registry.Tools.TryGetValue(call.Name, out var tool) && tool.RequiresApproval;
                     calls.Add(new(ChatPartKind.ToolCall, ChatPartState.Done, "",
                         Tool: call with { RequiresApproval = requiresApproval }));

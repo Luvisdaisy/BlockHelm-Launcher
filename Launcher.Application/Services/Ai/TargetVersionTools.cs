@@ -14,6 +14,8 @@ namespace Launcher.Application.Services.Ai;
 public sealed class TargetVersionCatalog(IGameVersionService versions, IEnumerable<ILoaderProvider> loaders,
     IModrinthService modrinth, ISettingsService settings, IFabricLoaderRequirements? requirements = null)
 {
+    internal FabricApiSearch ApiSearch { get; } = new();
+
     private readonly Dictionary<string, ILoaderProvider> providers = loaders.Where(p => p.IsImplemented)
         .ToDictionary(p => p.Kind.ToString().ToLowerInvariant(), StringComparer.Ordinal);
 
@@ -226,7 +228,9 @@ public sealed class ResolveTargetVersionsTool(TargetVersionCatalog catalog)
                     loaderVersion = available.FirstOrDefault(v => v.IsStable)?.Version ?? available.FirstOrDefault()?.Version });
 
         ModrinthVersionInfo? api = null;
-        var apiId = Optional(args, "fabricApiVersion") ?? (reuse ? current!.Api?.VersionId ?? "none" : null);
+        var sameLoader = reuse && current!.LoaderVersion == loader?.Version;
+        var apiId = Optional(args, "fabricApiVersion") ?? (sameLoader && !context.Build.Discovery.ResolutionFailed
+            ? current!.Api?.VersionId ?? "none" : null);
         if (provider.Kind != LoaderKind.Fabric && apiId is not (null or "none"))
             return VersionLookupFailure.Create("fabric_api_requires_fabric", new[] { "none" },
                 new { minecraftVersion = game, loader = provider.Kind.ToString().ToLowerInvariant(),
@@ -254,32 +258,50 @@ public sealed class ResolveTargetVersionsTool(TargetVersionCatalog catalog)
                         fabricApiVersion = apis.FirstOrDefault(a => a.IsStable)?.VersionId ?? apis.FirstOrDefault()?.VersionId });
 
             // Only the default may fall back. Exact API and loader pins remain unchanged.
-            var candidates = stable ? apis.Where(a => a.IsStable).Take(5) : new[] { api }.AsEnumerable();
-            string? issue = null;
-            var found = false;
-            foreach (var candidate in candidates)
+            if (stable)
             {
-                var candidateIssue = await catalog.ValidateAsync(new("", game, provider.Kind, loader?.Version, candidate),
-                    cancellationToken);
-                if (candidateIssue is null)
+                if (context.Build.SearchCheckpoint is { } pending)
                 {
-                    api = candidate;
-                    found = true;
-                    break;
+                    var parts = pending.Split('\n');
+                    if (parts.Length == 6 && parts[0] == "api_search_pending" && parts[3] == game
+                        && parts[4] == loader!.Version && int.TryParse(parts[1], out var checkedCount)
+                        && int.TryParse(parts[2], out var total) && total == apis.Count(a => a.IsStable)
+                        && catalog.ApiSearch.Restore(context.Build, game, loader.Version, apis, checkedCount, parts[5]))
+                        context.Build.SearchCheckpoint = null;
                 }
-                if (issue is null || issue == "api_unavailable")
-                    issue = candidateIssue;
+                var search = await catalog.ApiSearch.SearchAsync(context.Build, game, loader!.Version, apis,
+                    candidate => catalog.ValidateAsync(new("", game, provider.Kind, loader.Version, candidate),
+                        cancellationToken), cancellationToken);
+                if (search.Pending)
+                {
+                    context.Build.PendingIssue = $"api_search_pending\n{search.Checked}\n{search.Total}\n{game}\n{loader.Version}\n{search.Fingerprint}";
+                    return ToolResult.FailureWithDetails("api_search_pending", new
+                    {
+                        minecraftVersion = game, loaderVersion = loader.Version, checkedCount = search.Checked,
+                        total = search.Total, fingerprint = search.Fingerprint
+                    });
+                }
+                if (search.Api is null)
+                    return SearchFailure(context, search.Issue ?? "api_unavailable", game, loader.Version);
+                api = search.Api;
             }
-            if (!found)
+            else
             {
-                context.Build.PendingIssue = issue ?? "api_unavailable";
-                return ToolResult.FailureWithDetails(context.Build.PendingIssue.Split('\n')[0],
-                    new { issue = context.Build.PendingIssue, minecraftVersion = game, loaderVersion = loader?.Version });
+                var issue = await catalog.ValidateAsync(new("", game, provider.Kind, loader?.Version, api), cancellationToken);
+                if (issue is not null)
+                    return SearchFailure(context, issue, game, loader?.Version);
             }
         }
 
         var target = context.Build.Discovery.Activate(game, provider.Kind, loader?.Version, api);
         context.Build.PendingIssue = null;
         return ToolResult.Success(target.Details);
+    }
+
+    private static ToolResult SearchFailure(AgentToolContext context, string issue, string game, string? loader)
+    {
+        context.Build.PendingIssue = issue;
+        return ToolResult.FailureWithDetails(issue.Split('\n')[0],
+            new { issue, minecraftVersion = game, loaderVersion = loader });
     }
 }

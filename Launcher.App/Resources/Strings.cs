@@ -377,6 +377,8 @@ public static class Strings
     public static string Ai_BuildRejected => Get(nameof(Ai_BuildRejected));
     public static string Ai_BuildOmittedMods => Get(nameof(Ai_BuildOmittedMods));
     public static string Ai_BuildApiUnavailable => Get(nameof(Ai_BuildApiUnavailable));
+    public static string Ai_BuildApiSearchPending => Get(nameof(Ai_BuildApiSearchPending));
+    public static string Ai_BuildServerRulesUnverified => Get(nameof(Ai_BuildServerRulesUnverified));
     public static string Ai_InspectLoaderConflict => Get(nameof(Ai_InspectLoaderConflict));
     public static string Ai_InspectTitle => Get(nameof(Ai_InspectTitle));
     public static string Ai_InspectMissing => Get(nameof(Ai_InspectMissing));

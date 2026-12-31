@@ -118,7 +118,7 @@ public sealed partial class ChatTurnViewModel : ChatMessageViewModel
             Parts.Remove(rollback);
         }
 
-        Notice = string.Join(Environment.NewLine, notices);
+        Notice = string.Join(Environment.NewLine, notices.Where(n => n != Conclusion).Distinct());
         // Reasoning text is never persisted; keep the process history readable instead of
         // showing a settled turn that still claims to be thinking.
         foreach (var part in Parts)

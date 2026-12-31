@@ -298,14 +298,16 @@
   <data name="Ai_BuildTargetMissing" xml:space="preserve"><value>尚未核实目标版本，本次未创建实例或安装模组。请指定 Minecraft 和加载器版本，并先查询确认。</value></data>
   <data name="Ai_BuildVersionConflict" xml:space="preserve"><value>方案参数与您固定的版本冲突，本次未创建实例或安装模组。请核对固定版本并重新生成方案。</value></data>
   <data name="Ai_BuildModsMissing" xml:space="preserve"><value>尚未查询确认所选模组版本，本次未创建实例或安装模组。请先查询模组版本再生成方案。</value></data>
-  <data name="Ai_BuildApprovalMissing" xml:space="preserve"><value>尚未申请创建审批，本次未创建实例或安装模组。请先生成方案并申请审批。</value></data>
+  <data name="Ai_BuildApprovalMissing" xml:space="preserve"><value>尚未申请创建审批，本次未创建实例或安装模组。请回复要求生成完整方案并申请审批，批准后才会创建。</value></data>
   <data name="Ai_BuildLinkedInstance" xml:space="preserve"><value>当前任务已关联实例，本次未创建新实例或安装模组。请先取消关联，再创建新实例。</value></data>
   <data name="Ai_BuildUnverifiedAdvice" xml:space="preserve"><value>工具证据不足，这些建议仅供参考，不能视为已核实的版本。</value></data>
   <data name="Ai_BuildTargetVerified" xml:space="preserve"><value>版本目录中存在该目标。模组兼容性和安装结果尚未验证。</value></data>
-  <data name="Ai_BuildLoaderIncompatible" xml:space="preserve"><value>固定的加载器版本 {0} 低于模组 {2} 所需的最低版本 {1}。尚未开始安装，请调整方案或明确同意更改版本。</value></data>
+  <data name="Ai_BuildLoaderIncompatible" xml:space="preserve"><value>当前加载器版本 {0} 低于 {2} 要求的最低版本 {1}，尚未安装模组。可以调整 API 或模组选择，也可以明确回复同意将加载器版本更改为 {1}。</value></data>
   <data name="Ai_InspectLoaderConflict" xml:space="preserve"><value>加载器版本 {0} 低于已安装模组 {2} 所需的最低版本 {1}。</value></data>
   <data name="Ai_BuildOmittedMods" xml:space="preserve"><value>方案中缺少以下模组，且未明确排除。请检查方案，本次未创建实例。&#xA;{0}</value></data>
-  <data name="Ai_BuildApiUnavailable" xml:space="preserve"><value>无法核验 Fabric API 的加载器版本要求。请检查网络后重试，实例未修改。</value></data>
+  <data name="Ai_BuildApiUnavailable" xml:space="preserve"><value>Fabric API 的加载器要求证据不足，暂时无法判断是否冲突。请检查网络后重试，实例未修改。</value></data>
+  <data name="Ai_BuildApiSearchPending" xml:space="preserve"><value>Fabric API 搜索尚未完成，已检查 {0} 项，共 {1} 项。请回复“继续搜索”以完成核验，实例未修改。</value></data>
+  <data name="Ai_BuildServerRulesUnverified" xml:space="preserve"><value>已过滤无法核实的绝对公平性承诺。请提供服务器规则或管理员确认，以便评估模组是否允许使用。</value></data>
   <data name="Ai_BuildInspectionMissing" xml:space="preserve"><value>没有唯一的目标实例，或未能读取实例。请指明要检查的实例。</value></data>
   <data name="Ai_BuildRejected" xml:space="preserve"><value>已拒绝创建。未创建实例，也未写入任何文件。</value></data>
   <data name="Ai_InspectTitle" xml:space="preserve"><value>实际安装清单（{0}）</value></data>

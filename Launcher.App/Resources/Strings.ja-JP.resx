@@ -794,14 +794,16 @@
   <data name="Ai_BuildTargetMissing" xml:space="preserve"><value>対象バージョンは未確認です。今回はインスタンスの作成や Mod のインストールは行われていません。Minecraft とローダーのバージョンを指定し、先に照会してください。</value></data>
   <data name="Ai_BuildVersionConflict" xml:space="preserve"><value>計画のパラメーターが固定したバージョンと競合しています。今回はインスタンスの作成や Mod のインストールは行われていません。固定バージョンを確認し、計画を再生成してください。</value></data>
   <data name="Ai_BuildModsMissing" xml:space="preserve"><value>選択した Mod のバージョンは照会で確認されていません。今回はインスタンスの作成や Mod のインストールは行われていません。先に Mod のバージョンを照会してください。</value></data>
-  <data name="Ai_BuildApprovalMissing" xml:space="preserve"><value>作成の承認は申請されていません。今回はインスタンスの作成や Mod のインストールは行われていません。先に計画を生成して承認を申請してください。</value></data>
+  <data name="Ai_BuildApprovalMissing" xml:space="preserve"><value>作成の承認は申請されていません。今回はインスタンスの作成や Mod のインストールは行われていません。完全な計画の生成と承認申請を返信で依頼してください。承認後に作成を開始します。</value></data>
   <data name="Ai_BuildLinkedInstance" xml:space="preserve"><value>現在のタスクはインスタンスに関連付けられています。今回は新しいインスタンスの作成や Mod のインストールは行われていません。関連付けを解除してから新しいインスタンスを作成してください。</value></data>
   <data name="Ai_BuildUnverifiedAdvice" xml:space="preserve"><value>ツールによる根拠が不足しています。これらの提案は参考情報であり、確認済みのバージョンとして扱うことはできません。</value></data>
   <data name="Ai_BuildTargetVerified" xml:space="preserve"><value>バージョン一覧に対象が存在します。Mod の互換性とインストール結果は未確認です。</value></data>
-  <data name="Ai_BuildLoaderIncompatible" xml:space="preserve"><value>固定されたローダーのバージョン {0} は、Mod {2} が必要とする最低バージョン {1} を下回っています。インストールは開始されていません。計画を調整するか、バージョン変更に明示的に同意してください。</value></data>
+  <data name="Ai_BuildLoaderIncompatible" xml:space="preserve"><value>現在のローダーのバージョン {0} は、{2} が必要とする最低バージョン {1} を下回っています。Mod は未インストールです。API や Mod の選択を調整するか、ローダーを {1} に変更することに明示的に同意してください。</value></data>
   <data name="Ai_InspectLoaderConflict" xml:space="preserve"><value>ローダーのバージョン {0} は、インストール済みの Mod {2} が必要とする最低バージョン {1} を下回っています。</value></data>
   <data name="Ai_BuildOmittedMods" xml:space="preserve"><value>明示的に除外されていない以下の Mod が計画に含まれていません。計画を確認してください。今回はインスタンスを作成していません。&#xA;{0}</value></data>
-  <data name="Ai_BuildApiUnavailable" xml:space="preserve"><value>Fabric API のローダー要件を確認できませんでした。ネットワークを確認して再試行してください。インスタンスは変更されていません。</value></data>
+  <data name="Ai_BuildApiUnavailable" xml:space="preserve"><value>Fabric API のローダー要件を確認する証拠が不足しており、競合の有無は判断できません。ネットワークを確認して再試行してください。インスタンスは変更されていません。</value></data>
+  <data name="Ai_BuildApiSearchPending" xml:space="preserve"><value>Fabric API の検索は未完了です。全 {1} 件中 {0} 件を確認しました。「検索を続ける」と返信して確認を完了してください。インスタンスは変更されていません。</value></data>
+  <data name="Ai_BuildServerRulesUnverified" xml:space="preserve"><value>検証できない絶対的な公平性の保証を除外しました。Mod の使用が許可されているか評価するため、サーバーのルールまたは管理者の確認を提供してください。</value></data>
   <data name="Ai_BuildInspectionMissing" xml:space="preserve"><value>対象のインスタンスを一意に特定できないか、読み取れませんでした。確認するインスタンスを指定してください。</value></data>
   <data name="Ai_BuildRejected" xml:space="preserve"><value>作成は拒否されました。インスタンスの作成やファイルの書き込みは行われていません。</value></data>
   <data name="Ai_InspectTitle" xml:space="preserve"><value>実際のインストール一覧（{0}）</value></data>

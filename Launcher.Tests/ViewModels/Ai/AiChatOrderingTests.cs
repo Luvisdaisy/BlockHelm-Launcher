@@ -30,6 +30,9 @@ public sealed class AiChatOrderingTests
     [InlineData("rejected")]
     [InlineData("omitted_mods\nSodium\nLithium")]
     [InlineData("api_unavailable")]
+    [InlineData("api_search_pending\n12\n24")]
+    [InlineData("server_rules_unverified")]
+    [InlineData("approval_missing")]
     public void StandaloneBuildStatusIsTheConclusionInLiveAndHistory(string status)
     {
         var final = Message(ChatRole.Assistant, new ChatPart(ChatPartKind.BuildStatus, ChatPartState.Done, status))
@@ -44,6 +47,9 @@ public sealed class AiChatOrderingTests
             "inspection_missing" => Strings.Ai_BuildInspectionMissing,
             "rejected" => Strings.Ai_BuildRejected,
             "omitted_mods" => string.Format(Strings.Ai_BuildOmittedMods, "Sodium" + Environment.NewLine + "Lithium"),
+            "api_search_pending" => string.Format(Strings.Ai_BuildApiSearchPending, "12", "24"),
+            "server_rules_unverified" => Strings.Ai_BuildServerRulesUnverified,
+            "approval_missing" => Strings.Ai_BuildApprovalMissing,
             _ => Strings.Ai_BuildApiUnavailable
         };
         Assert.Equal(expected, live.Conclusion);

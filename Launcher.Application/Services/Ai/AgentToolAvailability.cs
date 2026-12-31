@@ -54,10 +54,21 @@ internal static class AgentToolAvailability
         if (context.Inspection is not null)
             return tools.Where(t => t.Name is "set_instance_memory" or "set_instance_java" or "check_mod_updates"
                 or "inspect_launch" or "get_instance_mods" || t.Name == "update_mod" && context.Updates.Count != 0).ToArray();
+        if (context.Build.RecommendationsLoaded)
+            tools = tools.Where(t => t.Name != "get_mod_recommendations").ToArray();
         if (context.LinkedInstance is not null)
             return tools.Where(t => t.Name is "list_instances" or "inspect_instance" or "inspect_launch" or
                 "read_launch_diagnostics" or "analyze_error_text" or "get_mod_recommendations" ||
                 t.Name == "get_instance_mods" && context.Instances is not null).ToArray();
+        if (context.Build.RecoveringVersions)
+        {
+            if (context.Build.RecoverySteps >= AgentBuildState.MaxRecoverySteps)
+                return [];
+            // Only an unfinished search can advance by repeating resolution with the same pins.
+            var unfinished = context.Build.PendingIssue!.StartsWith("api_search_pending\n", StringComparison.Ordinal);
+            return tools.Where(t => t.Name == "get_loader_versions" ||
+                unfinished && t.Name == "resolve_target_versions").ToArray();
+        }
         return tools.Where(t => t.Name switch
         {
             "list_minecraft_versions" or "get_loader_versions" or "resolve_target_versions" or "list_instances" => true,

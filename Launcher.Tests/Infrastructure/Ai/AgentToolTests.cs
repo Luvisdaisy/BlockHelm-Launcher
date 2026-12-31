@@ -790,19 +790,22 @@ public sealed partial class AgentToolTests : TestTempDirectory
 
     private async Task<ChatSession> RunAsync(Func<AgentEvent, ApprovalDecision> decide, IAgentAuditLogger? audit = null,
         ChatSession? history = null, Action<CancellationTokenSource>? onInstall = null, string? prompt = null,
-        RepairOptions? repair = null, Action<CancellationTokenSource>? onLaunch = null, Action? onVerify = null)
+        RepairOptions? repair = null, Action<CancellationTokenSource>? onLaunch = null, Action? onVerify = null,
+        IFabricLoaderRequirements? requirements = null)
     {
         var settings = new TestSettingsService(this.settings);
         var loader = new FakeLoaderProvider
         {
             Kind = LoaderKind.Fabric,
-            LoaderVersions = catalog.ReplayMods is not null ? [new("0.20.1")] : [new("0.18.0", false), new("0.17.0"), new("0.16.0"), new("0.15.9")]
+            LoaderVersions = catalog.ReplayMods is not null ? [new("0.20.1")] :
+                requirements is not null ? [new("0.16.10"), new("0.16.0")] :
+                [new("0.18.0", false), new("0.17.0"), new("0.16.0"), new("0.15.9")]
         };
         using var http = new HttpClient(script);
         var versions = new TargetVersionCatalog(catalog, [loader,
             new FakeLoaderProvider { Kind = LoaderKind.NeoForge, LoaderVersions = [new("21.8.1")] },
             new FakeLoaderProvider { Kind = LoaderKind.Quilt, IsImplemented = false },
-            new FakeLoaderProvider { Kind = LoaderKind.Vanilla }], new ModrinthService(http), settings);
+            new FakeLoaderProvider { Kind = LoaderKind.Vanilla }], new ModrinthService(http), settings, requirements);
         var plans = new InstancePlanService(versions, catalog, settings);
         var registry = new AgentToolRegistry([
             .. AdditionalTools(settings),
@@ -857,6 +860,7 @@ public sealed partial class AgentToolTests : TestTempDirectory
     {
         private readonly Queue<Func<JsonElement, string>> responses = [];
         public bool Offline { get; set; }
+        public string? FabricApiCatalog { get; set; }
         public List<JsonElement> Requests { get; } = [];
         public List<Uri> ApiRequests { get; } = [];
 
@@ -896,7 +900,7 @@ public sealed partial class AgentToolTests : TestTempDirectory
             if (request.Method == HttpMethod.Get)
             {
                 ApiRequests.Add(request.RequestUri!);
-                return new(HttpStatusCode.OK) { Content = new StringContent(
+                return new(HttpStatusCode.OK) { Content = new StringContent(FabricApiCatalog ??
                     """
                     [{"id":"pinned","version_number":"0.129+1.21.8","version_type":"beta","files":[{}]},
                      {"id":"lib","version_number":"basic","version_type":"release","files":[{}]},
