@@ -52,10 +52,10 @@ internal static class AgentSkills
         AgentToolDomain.Mods => "核对实例实际模组、文件版本和更新证据。加载器下限通过仍需检查其他依赖并启动验证。",
         AgentToolDomain.Launch when capabilities.HasFlag(AgentToolCapability.Close) =>
             "仅请求当前会话中已确认的游戏窗口正常退出。请求已发出不代表存档或退出完成。",
-        AgentToolDomain.Launch => "启动和可选设置分别按宿主审批。启动请求、进程运行和游戏成功进入分别报告。",
+        AgentToolDomain.Launch => "先列出实例并检查目标的启动设置，再申请启动。read_launch_diagnostics 只读取本会话实际启动的记录。启动请求、进程运行和游戏成功进入分别报告。",
         AgentToolDomain.Diagnostics => "observed 为本次启动里程碑。process_only 仅进程，window_visible 仅窗口，world_loading 开始加载，world_entered 曾进入本地世界。都不能保证持续正常、仍在世界或联机可用。修复须有独立授权。",
         AgentToolDomain.Repair => "根据最新故障证据选择授权范围内的修复。缺失依赖先核对已禁用文件，优先启用原件，禁止为绕过检查而移除重下。修改后等待验证。",
-        AgentToolDomain.Optimization => "先检查实例与设备信息，再提出有依据的设置调整。设置成功不代表游戏性能已验证。",
+        AgentToolDomain.Optimization => "先列出实例并检查目标和设备信息，再提出有依据的设置调整。未指定内存值时参考 recommendedMb，遵守 maximumMb。设置成功后仍需实际启动验证性能。",
         _ => ""
     };
 }

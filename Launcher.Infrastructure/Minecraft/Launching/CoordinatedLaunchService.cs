@@ -25,10 +25,13 @@ internal sealed class CoordinatedLaunchService(
         IProgress<LauncherProgress>? progress, LaunchRequestOptions? options = null, CancellationToken cancellationToken = default)
     {
         var launchMinecraftDirectory = settings.MinecraftDirectory;
-        var lease = activity.EnterLaunch(instance.InstanceDirectory);
+        var lease = activity.EnterLaunch(instance.InstanceDirectory, options?.VerifyWorld == true);
         try
         {
             var session = await inner.LaunchAsync(instance, account, settings, progress, options, cancellationToken).ConfigureAwait(false);
+            // A temporary probe is not a play session. Retain the lease through cleanup.
+            if (options?.VerifyWorld == true)
+                return session.WithExitTask(ReleaseAfterVerificationAsync(session.ExitTask, lease));
             if (instanceService is null)
             {
                 _ = session.ExitTask.ContinueWith(
@@ -45,6 +48,12 @@ internal sealed class CoordinatedLaunchService(
             return session.WithExitTask(trackedExitTask);
         }
         catch { lease.Dispose(); throw; }
+    }
+
+    private static async Task<LaunchExitResult> ReleaseAfterVerificationAsync(Task<LaunchExitResult> exit, IDisposable lease)
+    {
+        using (lease)
+            return await exit.ConfigureAwait(false);
     }
 
     private async Task<LaunchExitResult> TrackSessionExitAsync(

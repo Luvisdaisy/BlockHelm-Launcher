@@ -22,10 +22,14 @@ internal sealed class AgentTaskCoordinator
     private static readonly Regex Java = new(
         @"(?:调整|设置|选择|切换|修改).{0,6}java|\b(?:set|select|switch|change)\b.{0,12}\bjava\b", Options);
     private static readonly Regex Launch = new(
-        @"启动(?:验证|测试|游戏|一下|它|该实例|这个实例|看看|试试|[，。；！？,\s]|$)|(?:并|再|然后)启动失败后|\b(?:launch|start (?:it|the game))\b", Options);
+        @"(?:核验|验证|测试|验收)(?:一下|一次)?启动|启动(?:并|验证|测试|游戏|一下|它|该实例|这个实例|看看|试试|[，。；！？,\s]|$)|(?:并|再|然后)启动失败后|\b(?:launch|start (?:it|the game))\b", Options);
+    private static readonly Regex Validation = new(
+        @"进入(?:测试|临时)?世界|进世界|启动.{0,16}(?:验收|核验|验证|测试|进入世界|进世界)|(?:验收|核验|验证|测试)(?:一下|一次)?启动|\b(?:test|verify|validate)\b.{0,20}\blaunch\b|\blaunch\b.{0,20}\b(?:test|verify|validate)\b", Options);
+    private static readonly Regex FixedMemory = new(
+        @"\d+(?:\.\d+)?\s*(?:[gm](?:i?b)?\b|兆|吉)|(?:内存|memory|ram).{0,6}\d|(?:自动|手动).{0,5}内存|内存.{0,5}(?:自动|手动)", Options);
     private static readonly Regex Repair = new(@"修复|修好|\b(?:repair|fix)\b", Options);
     private static readonly Regex Negative = new(
-        @"不要|不用|无需|不想|不需要|禁止|暂不|先不|别|不再|不能|不允许|不启动|不修改|不调整|不修复|跳过|取消|仅询问|如何|怎么|\b(?:no|not|never|don't|without|skip|cancel|how to)\b", Options);
+        @"不要|不用|无需|不想|不需要|禁止|暂不|先不|别|不再|不能|不允许|不启动|不修改|不调整|不修复|跳过|取消|仅询问|如何|怎么|什么是|为什么|解释一下|是否支持|有办法|能不能|[?？]|\b(?:no|not|never|don't|without|skip|cancel|how to)\b", Options);
 
     private readonly Queue<Step> pending = new();
     private readonly List<string> outcomes = [];
@@ -35,10 +39,14 @@ internal sealed class AgentTaskCoordinator
     internal Step? Current => pending.TryPeek(out var step) ? step : null;
     internal bool Continuing => Current is not (null or Step.Build);
 
-    internal void Plan(BuildRequest build, string prompt)
+    internal bool VerifyWorld { get; private set; }
+    internal RepairOptions VerificationOptions { get; private set; } = new();
+    private bool recommendedMemory;
+
+    internal void Plan(BuildRequest build, string prompt, RepairOptions? options = null)
     {
         if (build.AdviceOnly || build.InspectBuild || Regex.IsMatch(prompt,
-            @"只(?:检查|查看|读|分析|诊断|给建议)|仅(?:检查|查看|分析|诊断)|不要(?:进行任何)?修改|\bread.only\b", Options))
+            @"只(?:检查|查看|读|分析|诊断|给建议|解释)|仅(?:检查|查看|分析|诊断|解释)|不要(?:进行任何)?(?:修改|改动)|\bread.only\b", Options))
             return;
         if (build.WantsCreation && build.PendingBuildGoal is { } goal)
             prompt = goal;
@@ -49,17 +57,23 @@ internal sealed class AgentTaskCoordinator
         if (build.WantsCreation)
             pending.Enqueue(Step.Build);
         if (Requested(Memory))
+        {
             pending.Enqueue(Step.Memory);
+            recommendedMemory = !clauses.Any(c => Memory.IsMatch(c) && FixedMemory.IsMatch(c));
+        }
         if (Requested(Java))
             pending.Enqueue(Step.Java);
-        if (Requested(Launch) && !Regex.IsMatch(prompt, @"\blaunch (?:failed|failure|error)\b", Options))
+        if (Requested(Launch) && !Regex.IsMatch(prompt, @"已(?:经)?启动|已经在运行|\blaunch (?:failed|failure|error)\b", Options))
         {
             pending.Enqueue(Step.Launch);
-            if (Requested(Repair))
+            VerifyWorld = (Requested(Validation) || Requested(Repair)) && !Regex.IsMatch(prompt,
+                @"(?:不要|不许|不用|别|无需|禁止|不|勿).{0,6}(?:退出|关掉|关闭|进世界|进入世界)|保持运行|只启动|仅启动|keep (?:it )?running|do not close", Options);
+            if (VerifyWorld && !clauses.Any(c => Repair.IsMatch(c) && Negative.IsMatch(c)))
                 pending.Enqueue(Step.Repair);
         }
-        // Single-domain runs retain the original tool set and termination policy.
-        if (pending.Count < 2)
+        VerificationOptions = options is { IsValid: true } ? options : new();
+        // Keep standalone explicit verification and recommended-memory requests focused too.
+        if (pending.Count < 2 && !VerifyWorld && !recommendedMemory)
             pending.Clear();
     }
 
@@ -82,7 +96,7 @@ internal sealed class AgentTaskCoordinator
                 AgentToolDomain.Instances or AgentToolDomain.Versions or AgentToolDomain.Mods,
             Step.Memory or Step.Java => metadata.Domain == AgentToolDomain.Optimization &&
                 (metadata.Risk == AgentToolRisk.ReadOnly || name == (Current == Step.Memory ? "set_instance_memory" : "set_instance_java")),
-            Step.Launch => metadata.Domain == AgentToolDomain.Launch,
+            Step.Launch => metadata.Domain == AgentToolDomain.Launch && (!VerifyWorld || name != "authorize_launch_option"),
             Step.Repair => name == "read_launch_diagnostics" || metadata.Capabilities.HasFlag(AgentToolCapability.Repair),
             _ => false
         };
@@ -99,9 +113,34 @@ internal sealed class AgentTaskCoordinator
         {
             Step.Memory or Step.Java => "先检查实例，每个设置单独审批。",
             Step.Launch => "重新检查启动设置再申请启动。",
-            Step.Repair => "只处理本次启动已确认的故障。修复后停止，不要再次启动。",
+            Step.Repair => "仅处理本次启动已确认的故障，批准后由宿主重新验证。",
             _ => ""
         });
+
+    // Once a task has a verified target, the next mechanical step no longer depends
+    // on another model response. The executor still validates, previews and audits it.
+    internal ToolExecution? NextHostCall(AgentToolContext context)
+    {
+        if (context.Closed)
+            return null;
+        static ToolExecution Call(string name, bool write, object args) => new($"host_{Guid.NewGuid():N}",
+            name, write, JsonSerializer.Serialize(args, AgentPrompt.Json));
+        if (Current == Step.Memory && recommendedMemory)
+        {
+            if (context.Inspection is { } inspected)
+                return Call("set_instance_memory", true, new { mode = "manual", memoryMb = inspected.RecommendedMb });
+            if ((target ?? context.LinkedInstance) is { } linked)
+                return Call("inspect_instance", false, new { instanceName = linked.InstanceName });
+        }
+        if (Current == Step.Launch && VerifyWorld)
+        {
+            if (context.LaunchState.Intent is not null)
+                return Call("launch_instance", true, new { });
+            if ((target ?? context.LinkedInstance) is { } linked)
+                return Call("inspect_launch", false, new { instanceName = linked.InstanceName });
+        }
+        return null;
+    }
 
     internal bool TryCorrect()
     {
@@ -141,22 +180,30 @@ internal sealed class AgentTaskCoordinator
                 return NextContext(context);
             case Step.Launch when context.LaunchState.Launch is { } launch &&
                 results.Any(t => t.Name == "launch_instance" && (t.Stage == ToolStage.Completed || t.ErrorCode == "launch_failed")):
-                outcomes.Add(launch.State switch
+                var probe = context.LaunchState.Verification;
+                outcomes.Add(probe?.Outcome ?? launch.State switch
                 {
                     "running" => launch.Progress == "process_only" ? "running" : launch.Progress,
                     "exited" => "exited",
                     _ => "launch_failed"
                 });
                 pending.Dequeue();
-                if (launch.State is "running" or "exited")
-                    pending.Clear();
-                else if (Current == Step.Repair && (launch.State != "failed" || launch.Failure?.Repair is null))
-                    context.Lifetime.StopRun();
-                // The failure and tracker identity are needed for the repair preflight.
-                return context;
-            case Step.Repair when context.LaunchState.Launch?.Failure?.Repair is { } repair && Completed(repair):
-                outcomes.Add("repaired");
-                pending.Dequeue();
+                if (Current == Step.Repair && probe?.Diagnosis is { HasFailure: true } diagnosis &&
+                    launch.State == "failed")
+                {
+                    pending.Dequeue();
+                    target = diagnosis;
+                    // Start a separate repair scope. The failed launch carries evidence only,
+                    // never the grant to change files, settings or the installed runtime.
+                    var repair = new AgentToolContext
+                    {
+                        ChatId = context.ChatId, UserText = context.UserText, Environment = context.Environment,
+                        LinkedInstance = diagnosis
+                    };
+                    repair.RepairState.Cycle = new(diagnosis, VerificationOptions, launch);
+                    return repair;
+                }
+                pending.Clear();
                 return context;
             default:
                 return context;

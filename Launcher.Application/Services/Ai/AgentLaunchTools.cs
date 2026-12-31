@@ -73,6 +73,7 @@ public sealed class AgentLaunchScope(IGameInstanceService instances, ISettingsSe
             prefs.DefaultPreLaunchCommand, prefs.DefaultPostExitCommand, prefs.DefaultWaitForPreLaunchCommand,
             prefs.DefaultCheckFilesBeforeLaunch, prefs.DefaultAutoRepairMissingFiles,
             prefs.DefaultGameArguments, prefs.DefaultJvmArguments, prefs.DefaultAutoJoinServerAddress,
+            prefs.DefaultMemorySettingsMode, prefs.DefaultMemoryMb, instance.MemorySettingsMode, instance.MemoryMb,
             prefs.JavaSelectionMode, prefs.SelectedJavaExecutablePath,
             instance.Name, instance.VersionName, instance.InstanceDirectory, instance.MinecraftVersion,
             instance.Loader, instance.LoaderVersion, instance.LaunchSettingsMode, instance.PreLaunchCommand,
@@ -143,7 +144,7 @@ public sealed class LaunchInstanceTool(AgentLaunchScope scope, ILaunchService la
         var intent = context.LaunchState.Intent ?? throw new ToolException("inspect_launch_first");
         var instance = intent.Instance;
         return new(instance.Name, instance.MinecraftVersion, instance.LoaderVersion, LoaderKind: instance.Loader,
-            LaunchOptions: intent.Approved);
+            LaunchOptions: intent.Approved, VerifyWorld: context.Tasks.VerifyWorld);
     }
 
     public override async Task<ToolResult> ExecuteAsync(JsonElement args, AgentToolContext context,
@@ -152,10 +153,30 @@ public sealed class LaunchInstanceTool(AgentLaunchScope scope, ILaunchService la
         var approval = context.ConsumeApproval(this);
         var intent = context.LaunchState.Intent!;
         context.LaunchState.Intent = null;
-        if (approval.InstanceName != intent.Instance.Name || approval.LaunchOptions != intent.Approved)
+        if (approval.InstanceName != intent.Instance.Name || approval.LaunchOptions != intent.Approved ||
+            approval.VerifyWorld != context.Tasks.VerifyWorld || approval.VerifyWorld && intent.Approved != LaunchExtras.None)
             throw new ToolException("launch_settings_changed");
         var (instance, prefs, account) = await scope.CheckAsync(intent, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
+        if (approval.VerifyWorld)
+        {
+            progress.Report(new(ToolStage.Verifying));
+            AgentWorldVerification probe;
+            try
+            {
+                probe = await AgentWorldVerification.RunAsync(launcher, tracker, context.ChatId, instance, prefs,
+                    account, context.Tasks.VerificationOptions, cancellationToken).ConfigureAwait(false);
+            }
+            catch (LaunchAccountSessionException)
+            {
+                throw new ToolException("account_unavailable");
+            }
+            context.LaunchState.Verification = probe;
+            context.LaunchState.Launch = probe.Launch;
+            var report = new { probe.Outcome, verified = probe.Outcome == "world_verified", launch = probe.Launch.Summary(true) };
+            return probe.Launch.Failure is null ? ToolResult.Success(report, new(instance.Name, [])) :
+                ToolResult.FailureWithDetails("launch_failed", report);
+        }
         var launch = tracker.Start(context.ChatId, instance, prefs.MinecraftDirectory);
         try
         {

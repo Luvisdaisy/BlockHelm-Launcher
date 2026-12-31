@@ -1,4 +1,4 @@
-﻿<?xml version='1.0' encoding='utf-8'?>
+<?xml version='1.0' encoding='utf-8'?>
 <root>
   <resheader name="resmimetype">
     <value>text/microsoft-resx</value>
@@ -877,7 +877,7 @@
   <data name="Ai_AllowRepair" xml:space="preserve"><value>Allow automatic repairs</value></data>
   <data name="Ai_CycleHint" xml:space="preserve"><value>Approve the change above and launch the game to test it. Up to {0} attempts may automatically add, remove, enable, disable or update mods, download dependencies and adjust memory or Java for this instance. Stop at any time. Completed changes remain.</value></data>
   <data name="Ai_RepairVerifying" xml:space="preserve"><value>Testing startup ({0}/{1})</value></data>
-  <data name="Ai_RepairRejected" xml:space="preserve"><value>Repair declined. No changes were made and the game was not launched.</value></data>
+  <data name="Ai_RepairRejected" xml:space="preserve"><value>Repair declined. No further changes or launches will be attempted.</value></data>
   <data name="Ai_RepairReady" xml:space="preserve"><value>The process was running during verification. Gameplay is unconfirmed.</value></data>
   <data name="Ai_WindowObserved" xml:space="preserve"><value>A game window was detected. World entry is unconfirmed.</value></data>
   <data name="Ai_WorldLoading" xml:space="preserve"><value>A local world started loading. Entry is unconfirmed.</value></data>
@@ -4346,4 +4346,12 @@ The current game folder will be backed up first.</value>
   <data name="Ai_TaskSummaryRepaired" xml:space="preserve"><value>Repair was performed. A new launch has not been verified.</value></data>
   <data name="Ai_TaskSummaryRejected" xml:space="preserve"><value>The user declined the remaining steps.</value></data>
   <data name="Ai_TaskSummaryIncomplete" xml:space="preserve"><value>Some tasks remain incomplete. Review the actions already performed.</value></data>
+  <data name="Ai_WorldVerified" xml:space="preserve"><value>Entry into the temporary test world was confirmed, normal closure was requested, and the process exited with code 0. This verifies startup only and does not guarantee long-term stability.</value></data>
+  <data name="Ai_WorldTimeout" xml:space="preserve"><value>Entry into the temporary test world was not confirmed in time. Check the game manually.</value></data>
+  <data name="Ai_CloseFailed" xml:space="preserve"><value>Normal closure could not be requested. Please close the game manually and check its status.</value></data>
+  <data name="Ai_ClosePending" xml:space="preserve"><value>Normal closure was requested, but the process has not exited. Please check the game manually.</value></data>
+  <data name="Ai_VerificationUnavailable" xml:space="preserve"><value>A temporary test world could not be created safely, or this version is unsupported. Verify startup manually.</value></data>
+  <data name="Ai_WorldVerificationHint" xml:space="preserve"><value>A temporary local test world will be used. Extra arguments, pre-launch and post-exit commands, and automatic server joining will be skipped. After entry is confirmed, normal closure will be requested and cleanup will be attempted after the process exits. The first-run guide will be skipped temporarily. The launcher will try to restore the setting on exit.</value></data>
+  <data name="Ai_SingleRepairVerificationHint" xml:space="preserve"><value>Only this repair is authorized, followed by another verification. It may download or write files, which may remain.</value></data>
+  <data name="Ai_AllowSingleRepair" xml:space="preserve"><value>Allow this repair</value></data>
 </root>

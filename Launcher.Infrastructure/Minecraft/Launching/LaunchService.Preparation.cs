@@ -149,7 +149,8 @@ public sealed partial class LaunchService
                     instance.InstanceDirectory);
             }
         }
-        await ApplyGameLanguageAsync(instance, settings, cancellationToken).ConfigureAwait(false);
+        if (options?.VerifyWorld != true)
+            await ApplyGameLanguageAsync(instance, settings, cancellationToken).ConfigureAwait(false);
         var javaRuntime = await ResolveJavaRuntimeForLaunchAsync(
                 instance,
                 settings,
@@ -196,6 +197,8 @@ public sealed partial class LaunchService
         LauncherSettings settings,
         ResolvedLaunchSettings resolvedSettings,
         PreparedLaunchRuntime preparedRuntime,
+        string? verificationWorldName,
+        Action<System.Diagnostics.Process>? verificationProcessStarted,
         IProgress<LauncherProgress>? progress,
         CancellationToken cancellationToken)
     {
@@ -255,7 +258,7 @@ public sealed partial class LaunchService
         if (!string.IsNullOrWhiteSpace(resolvedSettings.GameArguments))
             extraGameArguments.Add(MArgument.FromCommandLine(resolvedSettings.GameArguments));
         var autoJoinArgument = MinecraftAutoJoinArgumentBuilder.Create(
-            resolvedSettings.AutoJoinServerAddress,
+            verificationWorldName is null ? resolvedSettings.AutoJoinServerAddress : null,
             instance.MinecraftVersion);
         if (autoJoinArgument.Status is MinecraftAutoJoinArgumentStatus.InvalidAddress)
         {
@@ -271,6 +274,8 @@ public sealed partial class LaunchService
                 instance.InstanceDirectory,
                 autoJoinArgument.UsesQuickPlay ? "QuickPlay" : "Legacy");
         }
+        if (verificationWorldName is not null)
+            extraGameArguments.Add(MinecraftVerificationArguments.Create(verificationWorldName));
         if (extraGameArguments.Count > 0)
             launchOption.ExtraGameArguments = extraGameArguments;
 
@@ -326,7 +331,25 @@ public sealed partial class LaunchService
         progress?.Report(new LauncherProgress(LaunchProgressStages.StartingProcess, "Starting game process", 99));
         if (!process.Start())
             throw SafeExceptionLog.Describe(new InvalidOperationException("Minecraft process did not start."), "DownloadValidation", ("Reason", "Minecraft process did not start."));
-        crashMonitorSession.BeginMonitoring(process, preparedRuntime.DiagnosticContext);
+        verificationProcessStarted?.Invoke(process);
+        try
+        {
+            crashMonitorSession.BeginMonitoring(process, preparedRuntime.DiagnosticContext);
+        }
+        catch when (verificationWorldName is not null)
+        {
+            // Stop the process if monitoring cannot be initialized. The caller
+            // retains it for cleanup even if termination fails.
+            try
+            {
+                await launchProcessTerminator.TerminateAsync(process).ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                logger.LogError(exception, "Failed to terminate verification process after monitoring failed. InstanceDirectory={InstanceDirectory}", instance.InstanceDirectory);
+            }
+            throw;
+        }
 
         logger.LogInformation(
             "Minecraft process started; waiting for startup readiness. VersionName={VersionName} ProcessId={ProcessId}",

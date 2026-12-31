@@ -1,4 +1,4 @@
-﻿<?xml version='1.0' encoding='utf-8'?>
+<?xml version='1.0' encoding='utf-8'?>
 <root>
   <resheader name="resmimetype">
     <value>text/microsoft-resx</value>
@@ -877,7 +877,7 @@
   <data name="Ai_AllowRepair" xml:space="preserve"><value>今回の自動修復を許可</value></data>
   <data name="Ai_CycleHint" xml:space="preserve"><value>上記の変更と起動確認を許可します。最大 {0} 回、このインスタンスの Mod の追加・削除・有効化・無効化・更新、依存関係の取得、メモリや Java の設定変更を自動で行います。いつでも停止できます。適用済みの変更は残ります。</value></data>
   <data name="Ai_RepairVerifying" xml:space="preserve"><value>起動確認中（{0}/{1}）</value></data>
-  <data name="Ai_RepairRejected" xml:space="preserve"><value>修復を拒否しました。変更も起動も行っていません。</value></data>
+  <data name="Ai_RepairRejected" xml:space="preserve"><value>今回の修復を拒否しました。これ以上の変更や再起動は行いません。</value></data>
   <data name="Ai_RepairReady" xml:space="preserve"><value>確認中はプロセスが実行されていました。ゲームへの参加は未確認です。</value></data>
   <data name="Ai_WindowObserved" xml:space="preserve"><value>ゲームのウィンドウを検出しました。ワールドへの参加は未確認です。</value></data>
   <data name="Ai_WorldLoading" xml:space="preserve"><value>ローカルワールドの読み込みが始まりました。参加は未確認です。</value></data>
@@ -4346,4 +4346,12 @@
   <data name="Ai_TaskSummaryRepaired" xml:space="preserve"><value>修復を実行しました。再起動による検証は未実施です。</value></data>
   <data name="Ai_TaskSummaryRejected" xml:space="preserve"><value>ユーザーが後続の手順を拒否しました。</value></data>
   <data name="Ai_TaskSummaryIncomplete" xml:space="preserve"><value>未完了のタスクがあります。実行済みの操作を確認してください。</value></data>
+  <data name="Ai_WorldVerified" xml:space="preserve"><value>一時テストワールドへの参加を確認し、正常終了を要求した後、プロセスが終了コード 0 で終了しました。起動のみの確認であり、長期的な安定性は保証されません。</value></data>
+  <data name="Ai_WorldTimeout" xml:space="preserve"><value>制限時間内に一時テストワールドへの参加を確認できませんでした。ゲームを手動で確認してください。</value></data>
+  <data name="Ai_CloseFailed" xml:space="preserve"><value>正常終了を要求できませんでした。ゲームを手動で終了し、状態を確認してください。</value></data>
+  <data name="Ai_ClosePending" xml:space="preserve"><value>正常終了を要求しましたが、プロセスはまだ終了していません。ゲームを手動で確認してください。</value></data>
+  <data name="Ai_VerificationUnavailable" xml:space="preserve"><value>一時テストワールドを安全に作成できないか、このバージョンは検証に対応していません。手動で起動を確認してください。</value></data>
+  <data name="Ai_WorldVerificationHint" xml:space="preserve"><value>一時的なローカルテストワールドを使用します。追加引数、起動前と終了後のコマンド、サーバーへの自動参加を省略します。参加確認後に正常終了を要求し、プロセス終了後に一時ワールドの削除を試みます。検証中は初回起動ガイドを一時的に省略し、終了後に元の設定への復元を試みます。</value></data>
+  <data name="Ai_SingleRepairVerificationHint" xml:space="preserve"><value>今回の修復だけを許可し、その後に再検証します。ファイルをダウンロードまたは書き込む場合があり、書き込んだファイルは残ることがあります。</value></data>
+  <data name="Ai_AllowSingleRepair" xml:space="preserve"><value>今回の修復を許可</value></data>
 </root>

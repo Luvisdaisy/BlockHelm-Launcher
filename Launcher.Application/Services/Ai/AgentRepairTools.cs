@@ -30,8 +30,7 @@ public abstract class AgentRepairTool(string name, string description, AgentLaun
     {
         if (context.RepairState.Cycle is { } cycle)
         {
-            if (this is not InstallMissingModTool || cycle.Diagnosis.Failure is not { } diagnosis ||
-                diagnosis.Repair != Name)
+            if (cycle.Diagnosis.Failure is not { } diagnosis || diagnosis.Repair != Name)
                 throw new ToolException("no_matching_failure");
             var target = await scope.TargetAsync(context, cycle.Diagnosis.InstanceName, ct);
             var current = await scope.CurrentAsync(target, ct);

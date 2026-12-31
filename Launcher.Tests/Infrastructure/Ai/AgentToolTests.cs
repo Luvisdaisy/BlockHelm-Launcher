@@ -791,8 +791,15 @@ public sealed partial class AgentToolTests : TestTempDirectory
     private async Task<ChatSession> RunAsync(Func<AgentEvent, ApprovalDecision> decide, IAgentAuditLogger? audit = null,
         ChatSession? history = null, Action<CancellationTokenSource>? onInstall = null, string? prompt = null,
         RepairOptions? repair = null, Action<CancellationTokenSource>? onLaunch = null, Action? onVerify = null,
-        IFabricLoaderRequirements? requirements = null)
+        IFabricLoaderRequirements? requirements = null, RepairOptions? verification = null)
     {
+        if (verification is not null)
+        {
+            this.settings.MinecraftDirectory = TempRoot;
+            foreach (var instance in instances.CreatedInstances.Where(i =>
+                         i.InstanceDirectory == Path.Combine(TempRoot, "versions", i.VersionName)))
+                Directory.CreateDirectory(instance.InstanceDirectory);
+        }
         var settings = new TestSettingsService(this.settings);
         var loader = new FakeLoaderProvider
         {
@@ -829,10 +836,18 @@ public sealed partial class AgentToolTests : TestTempDirectory
         using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         host.Launched = onLaunch is null ? null : () => onLaunch(cancel);
         var session = history ?? ChatSession.Create();
-        await loop.RunAsync(session, new("http://localhost:8888/v1", "model", false, Repair: repair)
+        await loop.RunAsync(session, new("http://localhost:8888/v1", "model", false, Repair: repair ?? verification)
             { AnalyzeFailure = repair is not null }, prompt ?? (history is null ? "make a client" : "继续"), e =>
         {
             events.Add(e);
+            if (verification is not null && e.Kind == AgentEventKind.ToolExecutionEnd && e.Tool?.Name == "create_instance" &&
+                e.Tool.Stage == ToolStage.Completed)
+            {
+                var instance = instances.CreatedInstances.Single(i => i.Name == e.Tool.Preview!.InstanceName);
+                instance.VersionName = instance.Name;
+                instance.InstanceDirectory = Path.Combine(TempRoot, "versions", instance.VersionName);
+                Directory.CreateDirectory(instance.InstanceDirectory);
+            }
             if (e.Kind == AgentEventKind.ToolExecutionStart && e.Tool?.Name == "install_mod")
                 onInstall?.Invoke(cancel);
             if (e.Kind == AgentEventKind.ToolExecutionStart && e.Tool?.Name == "get_instance_mods")

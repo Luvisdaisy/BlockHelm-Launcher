@@ -376,6 +376,14 @@ public static class Strings
     public static string Ai_BuildInspectionMissing => Get(nameof(Ai_BuildInspectionMissing));
     public static string Ai_BuildRejected => Get(nameof(Ai_BuildRejected));
     public static string Ai_TaskSummaryTitle => Get(nameof(Ai_TaskSummaryTitle));
+    public static string Ai_WorldVerified => Get(nameof(Ai_WorldVerified));
+    public static string Ai_WorldTimeout => Get(nameof(Ai_WorldTimeout));
+    public static string Ai_CloseFailed => Get(nameof(Ai_CloseFailed));
+    public static string Ai_ClosePending => Get(nameof(Ai_ClosePending));
+    public static string Ai_VerificationUnavailable => Get(nameof(Ai_VerificationUnavailable));
+    public static string Ai_WorldVerificationHint => Get(nameof(Ai_WorldVerificationHint));
+    public static string Ai_SingleRepairVerificationHint => Get(nameof(Ai_SingleRepairVerificationHint));
+    public static string Ai_AllowSingleRepair => Get(nameof(Ai_AllowSingleRepair));
     public static string Ai_TaskSummaryBuilt => Get(nameof(Ai_TaskSummaryBuilt));
     public static string Ai_TaskSummaryMemory => Get(nameof(Ai_TaskSummaryMemory));
     public static string Ai_TaskSummaryJava => Get(nameof(Ai_TaskSummaryJava));

@@ -16,7 +16,7 @@ internal static class AgentApprovalPolicy
             return ApprovalDecision.Automatic;
 
         // Installation previews require a live grant for the exact instance and version.
-        if (cycle?.Approved == true || tool is InstallModTool)
+        if (cycle?.Approved == true && tool is not (RepairGameFilesTool or InstallRequiredJavaTool) || tool is InstallModTool)
             return ApprovalDecision.ApprovedPlan;
 
         return ApprovalDecision.Blocked;

@@ -72,6 +72,12 @@ internal sealed class GameRuntimeLogEvidence
             if (message is null)
                 return;
 
+            // Recent clients prefix localized join announcements in the console
+            // even when latest.log contains just the translated message.
+            const string systemChat = "System chat: ";
+            if (message.StartsWith(systemChat, StringComparison.Ordinal))
+                message = message[systemChat.Length..];
+
             if (message.StartsWith("Starting integrated minecraft server version ", StringComparison.Ordinal))
                 integratedServer = true;
             else if (integratedServer && (message.StartsWith("Preparing level \"", StringComparison.Ordinal)

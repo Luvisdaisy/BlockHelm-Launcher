@@ -12,8 +12,11 @@ namespace Launcher.Tests.Infrastructure.Minecraft;
 
 public sealed class GameRuntimeEvidenceTests
 {
-    [Fact]
-    public void OnlyIntegratedLocalPlayerJoinConfirmsWorldEntry()
+    [Theory]
+    [InlineData("Alex joined the game")]
+    [InlineData("System chat: Alex joined the game")]
+    [InlineData("System chat: Alex加入了游戏")]
+    public void OnlyIntegratedLocalPlayerJoinConfirmsWorldEntry(string join)
     {
         var evidence = new GameRuntimeLogEvidence();
         const string prefix = "[12:00:00] [Server thread/INFO]: ";
@@ -31,7 +34,7 @@ public sealed class GameRuntimeEvidenceTests
         evidence.Observe(prefix + "Steve joined the game");
         evidence.Observe("[Render thread/INFO]: Alex joined the game");
         Assert.False(evidence.Snapshot(false).LocalWorldEnteredObserved);
-        evidence.Observe(prefix + "Alex joined the game");
+        evidence.Observe(prefix + join);
         Assert.Equal(new GameRuntimeEvidence(false, true, true), evidence.Snapshot(false));
     }
 

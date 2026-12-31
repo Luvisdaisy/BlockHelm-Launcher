@@ -11,6 +11,7 @@ public sealed class InstanceActivityCoordinator
 {
     private readonly object sync = new();
     private readonly Dictionary<string, int> launches = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> verifications = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, int> exports = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> cleanups = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> deletions = new(StringComparer.OrdinalIgnoreCase);
@@ -26,7 +27,14 @@ public sealed class InstanceActivityCoordinator
             return exports.ContainsKey(key);
     }
 
-    public IDisposable EnterLaunch(string directory)
+    public IDisposable EnterLaunch(string directory, bool verifyWorld = false) =>
+        RegisterLaunch(directory, verifyWorld, retain: false);
+
+    // A failed start can still own a live Java process. Extend the existing lock
+    // through its actual exit and temporary-world cleanup without opening a new game.
+    public IDisposable RetainLaunch(string directory) => RegisterLaunch(directory, verifyWorld: false, retain: true);
+
+    private IDisposable RegisterLaunch(string directory, bool verifyWorld, bool retain)
     {
         var key = NormalizeKey(directory);
         lock (sync)
@@ -35,9 +43,23 @@ public sealed class InstanceActivityCoordinator
             if (deletions.Contains(key)) throw new InstanceBusyException(InstanceBusyReason.Deleting);
             if (renames.Contains(key)) throw new InstanceBusyException(InstanceBusyReason.Renaming);
             launches.TryGetValue(key, out var count);
+            if (!retain && verifications.Contains(key) || verifyWorld && (count > 0 || exports.ContainsKey(key)))
+                throw new InstanceCleanupBusyException();
+            if (verifyWorld)
+                verifications.Add(key);
             launches[key] = count + 1;
         }
-        return new Lease(() => { lock (sync) { if (launches.TryGetValue(key, out var count) && --count <= 0) launches.Remove(key); else if (count > 0) launches[key] = count; } });
+        return new Lease(() =>
+        {
+            lock (sync)
+            {
+                if (--launches[key] == 0)
+                {
+                    launches.Remove(key);
+                    verifications.Remove(key);
+                }
+            }
+        });
     }
 
     public IDisposable EnterCleanup(string directory)
@@ -62,7 +84,7 @@ public sealed class InstanceActivityCoordinator
         var key = NormalizeKey(directory);
         lock (sync)
         {
-            if (cleanups.Contains(key)) throw new InstanceCleanupBusyException();
+            if (cleanups.Contains(key) || verifications.Contains(key)) throw new InstanceCleanupBusyException();
             if (deletions.Contains(key))
                 throw new InstanceBusyException(InstanceBusyReason.Deleting);
             if (renames.Contains(key))
@@ -89,7 +111,7 @@ public sealed class InstanceActivityCoordinator
         var key = NormalizeKey(directory);
         lock (sync)
         {
-            if (cleanups.Contains(key)) throw new InstanceCleanupBusyException();
+            if (cleanups.Contains(key) || verifications.Contains(key)) throw new InstanceCleanupBusyException();
             if (exports.ContainsKey(key))
                 throw new InstanceBusyException(InstanceBusyReason.Exporting);
             if (renames.Contains(key))
@@ -110,7 +132,7 @@ public sealed class InstanceActivityCoordinator
         var key = NormalizeKey(directory);
         lock (sync)
         {
-            if (cleanups.Contains(key)) throw new InstanceCleanupBusyException();
+            if (cleanups.Contains(key) || verifications.Contains(key)) throw new InstanceCleanupBusyException();
             if (exports.ContainsKey(key))
                 throw new InstanceBusyException(InstanceBusyReason.Exporting);
             if (deletions.Contains(key))

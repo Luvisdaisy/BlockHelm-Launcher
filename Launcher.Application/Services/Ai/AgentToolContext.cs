@@ -108,6 +108,7 @@ public sealed class AgentToolContext
 
 internal sealed class AgentLaunchState
 {
+    internal AgentWorldVerification? Verification { get; set; }
     internal LaunchIntent? Intent { get; set; }
     internal AgentLaunch? Launch { get; set; }
     internal bool InLaunchFlow => Intent is not null || Launch is not null;

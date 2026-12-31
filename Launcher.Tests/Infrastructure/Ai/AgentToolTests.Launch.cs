@@ -306,6 +306,10 @@ public sealed partial class AgentToolTests
         internal GameRuntimeEvidence Evidence = new();
         internal Func<GameCloseRequestResult>? Close;
         internal Exception? Failure;
+        internal Func<int, Exception?>? FailureForAttempt;
+        internal GameRuntimeEvidence WorldEvidence = new(true, true, true);
+        internal Func<GameCloseRequestResult>? WorldClose;
+        internal int WorldCloseRequests;
         internal Action? Launched;
         internal TaskCompletionSource<LaunchExitResult> Exit { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -322,8 +326,31 @@ public sealed partial class AgentToolTests
             Options = options;
             if (TimeoutOnce && Started == 1)
                 return WaitForTimeoutAsync(ct);
-            if (Failure is not null)
-                throw Failure;
+            if ((FailureForAttempt is null ? Failure : FailureForAttempt(Started)) is { } failure)
+                throw failure;
+            if (options?.VerifyWorld == true)
+            {
+                // Existing repair tests can supply an already-finished process and its evidence.
+                if (Exit.Task.IsCompleted)
+                {
+                    Session = new(instance.InstanceDirectory, instance.Name, Exit.Task,
+                        runtimeEvidence: () => Evidence, closeRequest: Close);
+                    Launched?.Invoke();
+                    return Task.FromResult(Session);
+                }
+                var exit = new TaskCompletionSource<LaunchExitResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+                Session = new(instance.InstanceDirectory, instance.Name, exit.Task,
+                    runtimeEvidence: () => WorldEvidence, closeRequest: () =>
+                    {
+                        WorldCloseRequests++;
+                        var result = WorldClose?.Invoke() ?? GameCloseRequestResult.Requested;
+                        if (result is GameCloseRequestResult.Requested or GameCloseRequestResult.AlreadyExited)
+                            exit.TrySetResult(new(null, 0));
+                        return result;
+                    });
+                Launched?.Invoke();
+                return Task.FromResult(Session);
+            }
             Session = new(instance.InstanceDirectory, instance.Name, Exit.Task,
                 runtimeEvidence: () => Evidence, closeRequest: Close);
             Launched?.Invoke();

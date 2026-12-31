@@ -18,7 +18,7 @@ public sealed class AgentInstanceContext
     internal string Diagnosis { get; } = "";
     internal string Logs { get; } = "";
 
-    private AgentInstanceContext(GameInstance instance, LauncherSettings settings, LaunchFailureReport? report)
+    private AgentInstanceContext(GameInstance instance, LauncherSettings settings, LaunchFailureReport? report, JavaRuntimeSelectionException? java = null)
     {
         identity = Identity(instance, settings);
         InstanceName = instance.Name;
@@ -33,7 +33,7 @@ public sealed class AgentInstanceContext
             (report.InstanceDirectory is null || report.InstanceDirectory == instance.InstanceDirectory) &&
             report.VersionName == (string.IsNullOrWhiteSpace(instance.VersionName) ? instance.MinecraftVersion : instance.VersionName))
         {
-            Failure = AgentFailure.From(report, null);
+            Failure = AgentFailure.From(report, java);
             string Clean(string? value) => AnalyzeErrorTextTool.Sanitize(
                 SensitiveLogText.Redact(value ?? "", report.ExportSensitiveValues));
             Diagnosis = AgentPrompt.Limit(JsonSerializer.Serialize(new
@@ -57,6 +57,9 @@ public sealed class AgentInstanceContext
 
     public static AgentInstanceContext Create(GameInstance instance, LauncherSettings settings,
         LaunchFailureReport? report = null) => new(instance, settings, report);
+
+    internal static AgentInstanceContext Create(GameInstance instance, LauncherSettings settings,
+        LaunchFailureReport report, JavaRuntimeSelectionException? java) => new(instance, settings, report, java);
 
     public string AnalysisMessage(string instruction, string settingsSummary) =>
         AnalyzeErrorTextTool.Sanitize(string.Join(Environment.NewLine, new[]

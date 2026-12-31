@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <root>
   <resheader name="resmimetype">
     <value>text/microsoft-resx</value>
@@ -877,7 +877,7 @@
   <data name="Ai_AllowRepair" xml:space="preserve"><value>允許本次自動修復</value></data>
   <data name="Ai_CycleHint" xml:space="preserve"><value>同意後會執行上述變更並啟動遊戲驗證。本次最多 {0} 回合，後續可自動新增、移除、啟用、停用或更新此執行個體的模組、下載相依項目及調整記憶體和 Java 設定。可隨時停止，已完成的變更會保留。</value></data>
   <data name="Ai_RepairVerifying" xml:space="preserve"><value>正在啟動驗證（{0}/{1}）</value></data>
-  <data name="Ai_RepairRejected" xml:space="preserve"><value>已拒絕修復，未變更執行個體或啟動遊戲。</value></data>
+  <data name="Ai_RepairRejected" xml:space="preserve"><value>已拒絕這次修復，不會繼續變更或重新啟動遊戲。</value></data>
   <data name="Ai_RepairReady" xml:space="preserve"><value>驗證期間程序仍在執行，尚未確認進入遊戲。</value></data>
   <data name="Ai_WindowObserved" xml:space="preserve"><value>已偵測到遊戲視窗，尚未確認進入世界。</value></data>
   <data name="Ai_WorldLoading" xml:space="preserve"><value>本次啟動已開始載入本機世界，尚未確認進入。</value></data>
@@ -4346,4 +4346,12 @@
   <data name="Ai_TaskSummaryRepaired" xml:space="preserve"><value>已執行修復，尚未重新啟動驗證。</value></data>
   <data name="Ai_TaskSummaryRejected" xml:space="preserve"><value>使用者拒絕了後續步驟。</value></data>
   <data name="Ai_TaskSummaryIncomplete" xml:space="preserve"><value>仍有任務未完成，請檢查已執行的操作。</value></data>
+  <data name="Ai_WorldVerified" xml:space="preserve"><value>已確認進入暫時測試世界，已要求正常關閉且程序以結束碼 0 結束。僅驗證啟動，無法保證長期穩定。</value></data>
+  <data name="Ai_WorldTimeout" xml:space="preserve"><value>未能在時限內確認進入暫時測試世界，仍需手動查看遊戲。</value></data>
+  <data name="Ai_CloseFailed" xml:space="preserve"><value>無法要求正常關閉遊戲，請手動關閉並查看狀態。</value></data>
+  <data name="Ai_ClosePending" xml:space="preserve"><value>已要求正常關閉，程序尚未結束，請手動查看遊戲。</value></data>
+  <data name="Ai_VerificationUnavailable" xml:space="preserve"><value>無法安全建立暫時測試世界，或此版本不支援驗證。請手動驗證啟動。</value></data>
+  <data name="Ai_WorldVerificationHint" xml:space="preserve"><value>將使用暫時本機測試世界，略過額外參數、啟動及結束命令和自動加入伺服器。確認進入世界後會要求正常關閉，程序結束後將嘗試清理暫時世界。驗證期間會暫時略過首次啟動引導，結束後嘗試還原原有設定。</value></data>
+  <data name="Ai_SingleRepairVerificationHint" xml:space="preserve"><value>僅允許執行目前這一項修復並重新驗證。可能下載或寫入檔案，已寫入的檔案可能保留。</value></data>
+  <data name="Ai_AllowSingleRepair" xml:space="preserve"><value>允許本次修復</value></data>
 </root>

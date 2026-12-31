@@ -24,7 +24,7 @@ internal sealed class BuildRequest
     private static readonly Regex Continue = new(@"^(?:是|好的?|确认|继续|开始|重试|执行|重新开始|再试一次|按(?:照)?(?:你的|之前的)?(?:方案\s*[\d一二三四五六七八九A-C]?|建议)(?:走|开始执行|执行|继续)|继续[，, ]*(?:开始)?(?:构建|创建|执行)|继续(?:搜索|查找|查询)(?:兼容(?:的)?版本)?|yes|retry|continue|continue (?:searching|search)(?: for compatible versions)?)[。.!！]?$", Options);
     private static readonly Regex Modded = new(@"模组|mod[s]?\b|小地图|优化客户端|优化整合包", Options);
     private static readonly Regex FalseProgress = new(@"(?:正在|已经|已开始|即将|马上|立即|将为|准备好).{0,32}(?:安装|创建|构建|注入)|(?:实例|安装|创建|构建).{0,12}(?:成功|就绪|完成|创建中|安装中)|请稍候|请稍等|正在重新|creating|installing|created successfully|(?:instance|pack).{0,24}(?:created|ready|installed)|(?:successfully|already) (?:created|installed|built)", Options);
-    private static readonly Regex Inspect = new(@"检查|核对|核验|查看|列出|对比|比较|盘点|inspect\b|check\b|list\b|compare\b", Options);
+    private static readonly Regex Inspect = new(@"检查|核对|核验|验收|查看|列出|对比|比较|盘点|inspect\b|check\b|verify\b|list\b|compare\b", Options);
     private static readonly Regex InspectSubject = new(@"实例|模组|依赖|instance\b|mods?\b|dependenc(?:y|ies)\b", Options);
     private static readonly Regex PastCreation = new(@"(?:创建|新建|构建|搭建)的|(?:已|刚|刚刚)(?:经)?(?:创建|新建|构建|搭建)|(?:previously|just|already) (?:created|built)", Options);
     private static readonly Regex UnsupportedClaim = new(@"经(?:查询|核实|验证)|通过工具|已(?:经)?(?:查询|核实|验证)|不存在|不兼容|必须升级|严重兼容性|仅适用于|完美兼容|无法使用|无法用于", Options);
@@ -128,7 +128,7 @@ internal sealed class BuildRequest
         var inspection = Inspect.Match(text);
         // A reference to a previously created instance must never grant creation intent.
         InspectBuild = inspection.Success && InspectSubject.IsMatch(text) &&
-            past && !create && !Regex.IsMatch(text, @"启动|崩溃|报错|内存|更新|launch|crash|update", Options);
+            past && !create && !Regex.IsMatch(text, @"启动|崩溃|报错|内存|更新|java|launch|crash|update|\bstart\b", Options);
         if (InspectBuild)
         {
             PendingBuildGoal = null;

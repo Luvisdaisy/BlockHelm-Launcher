@@ -122,7 +122,7 @@ public sealed class AgentToolExecutor(IAgentToolRegistry registry, IAgentAuditLo
             if (execution.Preview is { } preview && (context.LaunchState.InLaunchFlow || context.Inspection is not null))
                 summary = SensitiveLogText.Redact(JsonSerializer.Serialize(new
                 {
-                    preview.InstanceName, options = preview.LaunchOptions?.ToString(),
+                    preview.InstanceName, options = preview.LaunchOptions?.ToString(), preview.VerifyWorld,
                     preview.Version, preview.PreviousValue, preview.SwitchesLaunchMode,
                     context.LaunchState.Launch?.LaunchId, context.RepairState.Plan?.VersionId,
                     updateVersion = tool is UpdateModTool ? context.Updates[args.GetProperty("updateId").GetString()!].TargetVersion.VersionId : null,
@@ -167,7 +167,7 @@ public sealed class AgentToolExecutor(IAgentToolRegistry registry, IAgentAuditLo
                 if (repairWrite)
                 {
                     await repairs!.CheckAsync(context, true, ct).ConfigureAwait(false);
-                    cycle!.Approve();
+                    cycle!.Approve(tool.Name);
                     dispatched = true;
                 }
                 if (tool is CreateInstanceTool)
@@ -182,6 +182,8 @@ public sealed class AgentToolExecutor(IAgentToolRegistry registry, IAgentAuditLo
             Report(new(ToolStage.Running));
             result = await tool.ExecuteAsync(args, context, new InlineProgress<ToolProgress>(Report), ct)
                 .ConfigureAwait(false);
+            if (tool is LaunchInstanceTool && context.LaunchState.Verification is { } probe)
+                summary = JsonSerializer.Serialize(new { probe.Launch.LaunchId, probe.Outcome, change = summary }, AgentPrompt.Json);
             if (repairWrite && result.ErrorCode is null)
             {
                 applied = true;
@@ -240,7 +242,7 @@ public sealed class AgentToolExecutor(IAgentToolRegistry registry, IAgentAuditLo
                 result = result with { Effect = appliedEffect };
             cycle!.Record(execution, applied ? "verification_interrupted" : "change_failed");
         }
-        if (repairWrite && cycle!.Attempts.LastOrDefault() is { } attempt)
+        if (dispatched && cycle!.Attempts.LastOrDefault() is { } attempt)
             summary = JsonSerializer.Serialize(new { execution.RepairRound, attempt.Outcome, change = summary }, AgentPrompt.Json);
 
         if (request.Name == "resolve_target_versions" && context.Build.Created is null)

@@ -11,7 +11,7 @@ using Launcher.Domain.Models.Ai;
 namespace Launcher.Application.Services.Ai;
 
 internal sealed record InstanceInspection(GameInstance Instance, string Fingerprint,
-    Dictionary<string, JavaRuntimeInfo> Runtimes, object Summary)
+    Dictionary<string, JavaRuntimeInfo> Runtimes, object Summary, int RecommendedMb)
 {
     internal static string Digest(GameInstance instance, LauncherSettings prefs) => PreparedBuild.Digest(new
     {
@@ -76,7 +76,7 @@ public sealed class InspectInstanceTool(AgentLaunchScope scope, ISystemMemorySer
             maximumMb = InstanceInspection.Maximum(snapshot), javaMode = info.JavaMode.ToString(),
             runtimes = candidates.Select(pair => new { runtimeId = pair.Key, java = InstanceInspection.Label(pair.Value) })
         };
-        context.Inspection = new(instance, InstanceInspection.Digest(instance, prefs), candidates, summary);
+        context.Inspection = new(instance, InstanceInspection.Digest(instance, prefs), candidates, summary, summary.recommendedMb);
         context.Instances = [instance];
         return ToolResult.Success(summary);
     }

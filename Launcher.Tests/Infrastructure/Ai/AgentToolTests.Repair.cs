@@ -77,7 +77,7 @@ public sealed partial class AgentToolTests
     }
 
     [Fact]
-    public async Task TimeoutReplansOnceAndReadinessEndsDespiteOldErrors()
+    public async Task TimeoutReplansOnceAndWorldVerificationEndsDespiteOldErrors()
     {
         var pack = CrashPack();
         host.TimeoutOnce = true;
@@ -91,7 +91,9 @@ public sealed partial class AgentToolTests
         Assert.True(host.Options?.RepairVerification);
         Assert.Equal(LaunchExtras.None, host.Options?.ApprovedExtras);
         Assert.Contains("timeout", script.Requests[2].GetRawText());
-        Assert.Contains(Strings.Ai_RepairReady, saved.Messages.Last().Parts[0].Text);
+        Assert.True(host.Options?.VerifyWorld);
+        Assert.Equal(1, host.WorldCloseRequests);
+        Assert.Contains(Strings.Ai_WorldVerified, saved.Messages.Last().Parts[0].Text);
     }
 
     [Fact]
@@ -168,18 +170,37 @@ public sealed partial class AgentToolTests
             ModId = "cloth-config", Name = "Cloth Config", Version = "21.11.153",
             FileName = Path.GetFileName(path), FullPath = path, IsEnabled = false
         });
+        ToolPreview preview;
         if (tool == "add_repair_mod")
-            script.Call(tool, new { slug = "cloth-config" });
+        {
+            // The automatic path selects install_missing_mod. Check the alternate
+            // model-selected repair tool independently with the same capability.
+            var context = new AgentToolContext { Instances = [pack] };
+            context.RepairState.Cycle = new(linkedInstance!, new());
+            var add = new AddRepairModTool(catalog, catalog, new(), new RepairBoundary());
+            var args = JsonSerializer.SerializeToElement(new { slug = "cloth-config" });
+            preview = (await add.PrepareAsync(args, context, default))!;
+            context.ApproveOnce(add, preview);
+            var result = await add.ExecuteAsync(args, context, new InlineProgress<ToolProgress>(_ => { }), default);
+            Assert.Null(result.ErrorCode);
+        }
         else
-            script.Call(tool, new { });
-        await RunAsync(_ => ApprovalDecision.Once, repair: new(1, 0, 1));
-        var preview = Assert.Single(Approvals).Tool!.Preview!;
+        {
+            script.Offline = true;
+            var saved = await RunAsync(_ => ApprovalDecision.Once, repair: new(1, 0, 2));
+            var approval = Assert.Single(Approvals).Tool!;
+            Assert.Equal(tool, approval.Name);
+            preview = approval.Preview!;
+            Assert.Equal(1, host.Started);
+            Assert.Equal(1, host.WorldCloseRequests);
+            Assert.Contains(Strings.Ai_WorldVerified, saved.Messages.Last().Parts[0].Text);
+            Assert.Empty(script.Requests);
+        }
         Assert.True(preview.EnableMod);
         Assert.Equal(Path.GetFileName(path), preview.Mod);
         Assert.False(File.Exists(path));
         Assert.Equal("original", await File.ReadAllTextAsync(path[..^".disabled".Length]));
         Assert.Empty(catalog.Installed);
-        Assert.Equal(1, host.Started);
     }
 
     [Theory]
@@ -204,16 +225,25 @@ public sealed partial class AgentToolTests
         if (scenario == "duplicate")
             catalog.Mods.Add(new() { ModId = "cloth-config", FileName = "other.jar", IsEnabled = true });
         if (scenario == "remove")
-            script.Call("remove_mod", new { fileName = mod.FileName });
-        else
-            script.Call("add_repair_mod", new { slug = "cloth-config" });
-        await RunAsync(_ =>
         {
-            if (scenario == "changed")
-                File.WriteAllText(path, "changed");
-            return ApprovalDecision.Once;
-        }, repair: new(1, 0, 1));
-        Assert.NotNull(Results.Last().ErrorCode);
+            var context = new AgentToolContext { Instances = [pack] };
+            context.RepairState.Cycle = new(linkedInstance!, new());
+            var remove = new RemoveRepairModTool(catalog, new RepairBoundary(), new());
+            var blocked = await Assert.ThrowsAsync<ToolException>(() => remove.PrepareAsync(
+                JsonSerializer.SerializeToElement(new { fileName = mod.FileName }), context, default));
+            Assert.Equal("required_dependency_protected", blocked.Code);
+        }
+        else
+        {
+            script.Call("add_repair_mod", new { slug = "cloth-config" });
+            await RunAsync(_ =>
+            {
+                if (scenario == "changed")
+                    File.WriteAllText(path, "changed");
+                return ApprovalDecision.Once;
+            }, repair: new(1, 0, 1));
+            Assert.NotNull(Results.Last().ErrorCode);
+        }
         Assert.True(File.Exists(path));
         Assert.False(File.Exists(path + ".removed"));
         Assert.Empty(catalog.Installed);

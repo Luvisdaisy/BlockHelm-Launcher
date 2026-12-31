@@ -114,7 +114,8 @@ internal sealed class WindowsGameWindowReadinessProbe : IGameWindowReadinessProb
         var className = new StringBuilder(256);
         return GetClassName(window, className, className.Capacity) > 0
                && (className.ToString().Equals("GLFW30", StringComparison.OrdinalIgnoreCase)
-                   || className.ToString().Equals("LWJGL", StringComparison.OrdinalIgnoreCase));
+                   || className.ToString().Equals("LWJGL", StringComparison.OrdinalIgnoreCase)
+                   || className.ToString().Equals("SDL_app", StringComparison.OrdinalIgnoreCase));
     }
 
     internal static bool IsVisibleOwnedWindow(IntPtr window, int processId)

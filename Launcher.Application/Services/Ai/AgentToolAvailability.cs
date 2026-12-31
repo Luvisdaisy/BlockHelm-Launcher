@@ -27,7 +27,18 @@ internal static class AgentToolAvailability
     internal static IReadOnlyList<AgentToolDefinition> Select(AgentToolContext context, IReadOnlyList<AgentToolDefinition> tools)
     {
         var available = SelectCore(context, tools);
-        return context.Tasks.Restrict(available);
+        var restricted = context.Tasks.Restrict(available);
+        if (context.LinkedInstance is not { } linked)
+            return restricted;
+        // Advertise the same target that the executor checks. Never modify the registry schema.
+        return restricted.Select(tool =>
+        {
+            var schema = JsonNode.Parse(tool.Parameters.GetRawText())!;
+            if (schema["properties"]?["instanceName"] is not JsonObject name)
+                return tool;
+            name["enum"] = new JsonArray(linked.InstanceName);
+            return tool with { Parameters = JsonSerializer.SerializeToElement(schema) };
+        }).ToArray();
     }
 
     private static IReadOnlyList<AgentToolDefinition> SelectCore(AgentToolContext context, IReadOnlyList<AgentToolDefinition> tools)

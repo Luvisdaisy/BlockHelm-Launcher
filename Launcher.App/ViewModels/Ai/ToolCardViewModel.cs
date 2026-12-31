@@ -116,12 +116,29 @@ public sealed partial class ToolCardViewModel(ToolExecution tool, Guid messageId
         _ => Strings.Ai_UnknownTool
     };
 
-    public string AllowLabel => Execution.RepairLimit is not null ? Strings.Ai_AllowRepair : Execution.Name == "create_instance" ? Strings.Ai_AllowBuild : Strings.Ai_AllowOnce;
+    public string AllowLabel => Execution.RepairLimit is not null
+        ? Execution.Name is "repair_game_files" or "install_required_java" ? Strings.Ai_AllowSingleRepair : Strings.Ai_AllowRepair
+        : Execution.Name == "create_instance" ? Strings.Ai_AllowBuild : Strings.Ai_AllowOnce;
 
-    public string ApprovalHint => Execution.RepairLimit is { } limit
-        ? string.Format(Strings.Ai_CycleHint, limit) +
-            (Execution.Preview?.SwitchesLaunchMode == true ? Environment.NewLine + Strings.Ai_SwitchLaunchMode : "")
-        : Execution.Name switch
+    public string ApprovalHint
+    {
+        get
+        {
+            if (Execution.RepairLimit is { } limit)
+            {
+                var hint = Execution.Name is "repair_game_files" or "install_required_java"
+                    ? Strings.Ai_SingleRepairVerificationHint
+                    : string.Format(Strings.Ai_CycleHint, limit) +
+                      (Execution.Preview?.SwitchesLaunchMode == true ? Environment.NewLine + Strings.Ai_SwitchLaunchMode : "");
+                return hint + Environment.NewLine + Strings.Ai_WorldVerificationHint;
+            }
+            if (Execution.Name == "launch_instance" && Execution.Preview?.VerifyWorld == true)
+                return Strings.Ai_WorldVerificationHint;
+            return StandardApprovalHint;
+        }
+    }
+
+    private string StandardApprovalHint => Execution.Name switch
     {
         "create_instance" => BuildApprovalHint(),
         "close_game" => Strings.Ai_CloseGameHint,

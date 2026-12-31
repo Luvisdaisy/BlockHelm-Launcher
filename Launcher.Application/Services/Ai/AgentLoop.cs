@@ -59,10 +59,9 @@ public sealed class AgentLoop(
             else
             {
                 context.Build.Request.Read(session, prompt);
-                if (!context.Build.Request.Active)
+                tasks.Plan(context.Build.Request, prompt, configuration.Repair);
+                if (!context.Build.Request.Active && !tasks.VerifyWorld)
                     context.Maintenance.Read(prompt);
-                if (!context.Maintenance.Requested)
-                    tasks.Plan(context.Build.Request, prompt);
                 if (tasks.Current is not null)
                     logger.LogInformation("AI composite run started. ChatId={ChatId} Task={Task}", session.Id, tasks.Current);
                 if (context.Build.Request.HasPins && session.Messages.LastOrDefault() is
@@ -151,8 +150,19 @@ public sealed class AgentLoop(
                 if (recovering)
                     logger.LogInformation("AI version recovery. ChatId={ChatId} Reason={Reason} Steps={Steps}",
                         session.Id, context.Build.PendingIssue!.Split('\n')[0], context.Build.RecoverySteps);
-                var (reply, advertised) = await GenerateAsync(session, context, turnState, configuration, publish, cancellationToken)
-                    .ConfigureAwait(false);
+                var hostCall = tasks.NextHostCall(context) ?? context.RepairState.Cycle?.NextHostCall();
+                ChatMessage reply;
+                IReadOnlyList<AgentToolDefinition> advertised;
+                if (hostCall is not null)
+                {
+                    advertised = AgentToolAvailability.Select(context, registry.Definitions);
+                    reply = session.Next(ChatRole.Assistant,
+                        [new(ChatPartKind.ToolCall, ChatPartState.Done, "", Tool: hostCall)]);
+                    publish(new(AgentEventKind.MessageStart, reply));
+                }
+                else
+                    (reply, advertised) = await GenerateAsync(session, context, turnState, configuration, publish, cancellationToken)
+                        .ConfigureAwait(false);
                 var calls = reply.Parts.Where(p => p.Kind == ChatPartKind.ToolCall).ToArray();
                 error = reply.Parts[0].Error;
                 if (recovering && (error is ChatError.Network or ChatError.InvalidResponse or ChatError.ReasoningOnly ||
@@ -234,6 +244,9 @@ public sealed class AgentLoop(
                 // Finish the model's batch under its original permissions before
                 // dispatching host steps. Never adopt a queued installation request.
                 var previousTask = tasks.Current;
+                if (hostCall is not null && results is { Count: 1 } &&
+                    results[0] is { Stage: ToolStage.Failed, ErrorCode: not "launch_failed" })
+                    context.Lifetime.StopRun();
                 if (context.Build.Created is not null)
                 {
                     var built = await builds.CompleteAsync(session, context, AppendBuildMessageAsync,
@@ -252,7 +265,16 @@ public sealed class AgentLoop(
                 else if (results is not null)
                 {
                     context = tasks.AfterBatch(context, results);
-                    if (tasks.Current is null || context.Lifetime.RunStopped)
+                    if (context.RepairState.Cycle is not null)
+                    {
+                        var checkpoint = session.Next(ChatRole.Assistant, [tasks.Report(context)]);
+                        session = await CommitAsync(session, checkpoint).ConfigureAwait(false);
+                        publish(new(AgentEventKind.MessageStart, checkpoint));
+                        publish(new(AgentEventKind.MessageEnd, checkpoint));
+                        tasks = context.Tasks;
+                        logger.LogInformation("AI verification failed. Starting repair analysis. ChatId={ChatId}", session.Id);
+                    }
+                    else if (tasks.Current is null || context.Lifetime.RunStopped)
                     {
                         final = Finish(tasks.Report(context));
                         break;

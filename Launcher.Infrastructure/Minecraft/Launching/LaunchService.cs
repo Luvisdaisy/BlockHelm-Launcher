@@ -229,6 +229,8 @@ public sealed partial class LaunchService : ILaunchService
         LaunchRequestOptions? options = null,
         CancellationToken cancellationToken = default)
     {
+        if (options?.VerifyWorld == true)
+            options = options with { RepairVerification = true };
         var resolvedSettings = await launchSettingsResolver
             .ResolveAsync(instance, settings, cancellationToken)
             .ConfigureAwait(false);
@@ -252,6 +254,7 @@ public sealed partial class LaunchService : ILaunchService
         var versionName = resolvedSettings.VersionName;
         var memoryMb = resolvedSettings.MemoryMb;
         System.Diagnostics.Process? process = null;
+        VerificationWorld? verificationWorld = null;
         ILaunchCrashMonitorSession? crashMonitorSession = null;
         JavaRuntimeInfo? selectedJavaRuntime = null;
         LaunchDiagnosticContext diagnosticContext = CreateDiagnosticContext(
@@ -289,6 +292,13 @@ public sealed partial class LaunchService : ILaunchService
                 throw new DirectoryNotFoundException($"Instance directory not found: {instance.InstanceDirectory}");
             if (Directory.Exists(instance.InstanceDirectory))
                 MinecraftPathGuard.EnsureNoReparsePoints(instance.InstanceDirectory, instance.InstanceDirectory, "Instance directory");
+            if (options?.VerifyWorld == true)
+            {
+                if (!Directory.Exists(instance.InstanceDirectory))
+                    throw new DirectoryNotFoundException("The isolated verification instance directory does not exist.");
+                if (!MinecraftQuickPlaySupport.IsSupported(instance.MinecraftVersion))
+                    throw new VerificationWorldUnavailableException();
+            }
             failureDiagnosticCollector = new LaunchSessionDiagnosticCollector(
                 settings.MinecraftDirectory,
                 instance.InstanceDirectory);
@@ -304,11 +314,29 @@ public sealed partial class LaunchService : ILaunchService
             selectedJavaRuntime = preparedRuntime.JavaRuntime;
             diagnosticContext = preparedRuntime.DiagnosticContext;
 
+            if (options?.VerifyWorld == true)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                logger.LogInformation("Creating temporary verification world. InstanceDirectory={InstanceDirectory}", instance.InstanceDirectory);
+                try
+                {
+                    var clientJar = InstanceVersionFiles.ResolveJarPath(instance.InstanceDirectory, versionName);
+                    verificationWorld = VerificationWorld.Create(instance.InstanceDirectory, instance.MinecraftVersion, clientJar);
+                }
+                catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException
+                    or NotSupportedException or System.Text.Json.JsonException or InvalidOperationException)
+                {
+                    throw new VerificationWorldUnavailableException(ex);
+                }
+            }
+
             var startedProcess = await BuildAndStartProcessAsync(
                     instance,
                     settings,
                     resolvedSettings,
                     preparedRuntime,
+                    verificationWorld?.Name,
+                    verificationWorld is null ? null : started => process = started,
                     progress,
                     cancellationToken)
                 .ConfigureAwait(false);
@@ -341,7 +369,19 @@ public sealed partial class LaunchService : ILaunchService
                 process.Id,
                 readiness);
             var session = startedProcess.CrashMonitorSession.CreateGameLaunchSession(process, diagnosticContext);
+            if (verificationWorld is not null)
+            {
+                var verifiedSession = AttachVerificationWorld(session, process, verificationWorld);
+                verificationWorld = null;
+                session = verifiedSession;
+            }
             return session.WithExitTask(LogGameExitAsync(session.ExitTask, diagnosticContext), preparedRuntime.Warnings);
+        }
+        catch (VerificationWorldUnavailableException ex)
+        {
+            logger.LogWarning("Verification world unavailable. Version={Version} Failure={Failure}",
+                instance.MinecraftVersion, ex.InnerException?.GetType().Name ?? "unsupported");
+            throw;
         }
         catch (LaunchProcessExitedException)
         {
@@ -451,12 +491,17 @@ public sealed partial class LaunchService : ILaunchService
                 cancellationToken);
             throw new LaunchFailedException(report, exception);
         }
+        finally
+        {
+            if (verificationWorld is not null)
+                await ReleaseFailedVerificationWorldAsync(verificationWorld, process, instance.InstanceDirectory).ConfigureAwait(false);
+        }
     }
 
     private void KeepInstanceBusyUntilExit(string instanceDirectory, Task exitTask)
     {
         if (instanceActivityCoordinator is null) return;
-        var lease = instanceActivityCoordinator.EnterLaunch(instanceDirectory);
+        var lease = instanceActivityCoordinator.RetainLaunch(instanceDirectory);
         _ = exitTask.ContinueWith(_ => lease.Dispose(), CancellationToken.None,
             TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
     }
